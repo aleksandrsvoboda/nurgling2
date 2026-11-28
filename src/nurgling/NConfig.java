@@ -96,6 +96,7 @@ public class NConfig
         claydiggerprop,
         miningol,
         minesweeperol,
+        showMineLevel,
         miningoverlaymemory,
         masterminerprop,
         masterminermarkingconfig,
@@ -409,6 +410,7 @@ public class NConfig
         conf.put(Key.baseurl, "https://raw.githubusercontent.com/aleksandrsvoboda/nurgling-release/stable/ver");
         conf.put(Key.miningol, true);
         conf.put(Key.minesweeperol, true);
+        conf.put(Key.showMineLevel, true);
         conf.put(Key.miningoverlaymemory, new ArrayList<NMiningOverlayMemory>());
         conf.put(Key.masterminerprop, new ArrayList<NMasterMinerProp>());
         conf.put(Key.masterminermarkingconfig, new ArrayList<NMasterMinerMarkingConfig>());
@@ -1260,6 +1262,10 @@ public class NConfig
      */
     public String getLevelPlansPath() {
         return getProfileAwarePath("level_plans.nurgling.json");
+    }
+
+    public String getMineLevelsPath() {
+        return getProfileAwarePath("mine_levels.nurgling.json");
     }
 
     /**

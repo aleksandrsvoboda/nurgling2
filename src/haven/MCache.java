@@ -1357,11 +1357,16 @@ public class MCache implements MapSource {
 		trim(ul, lr);
 	    }
 	} else if(type == 2) {
+	    /* nurgling: count the server's whole-map drops (teleports); trimall() is also called locally. */
+	    mapresetseq++;
 	    synchronized(this) {
 		trimall();
 	    }
 	}
     }
+
+    /** nurgling: bumped each time the server drops the whole map, which it does on a teleport. */
+    public volatile int mapresetseq = 0;
 
     /* Apparently, the values of thread-locals don't necessarily
      * become unreachable just because the thread-local itself becomes

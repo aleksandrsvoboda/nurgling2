@@ -67,6 +67,7 @@ public class SessionManager {
     private final ConcurrentHashMap<String, nurgling.timers.TimerStore> timerStores = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, nurgling.forage.ForageStore> forageStores = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, nurgling.leveling.LevelPlans> levelPlans = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, nurgling.minelevel.MineLevelStore> mineLevels = new ConcurrentHashMap<>();
 
     /** Characters selected for squad orders; declared after {@code listeners}, which it registers in. */
     private final nurgling.sessions.squad.Squad squad = new nurgling.sessions.squad.Squad(this);
@@ -636,6 +637,13 @@ public class SessionManager {
         String key = (genus == null || genus.isEmpty()) ? "" : genus;
         return levelPlans.computeIfAbsent(key, g -> new nurgling.leveling.LevelPlans(
             nurgling.profiles.ConfigFactory.getConfig(g).getLevelPlansPath()));
+    }
+
+    /** The mine levels of a world's grids. Every session on that world gets the same instance. */
+    public nurgling.minelevel.MineLevelStore mineLevels(String genus) {
+        String key = (genus == null || genus.isEmpty()) ? "" : genus;
+        return mineLevels.computeIfAbsent(key, g -> new nurgling.minelevel.MineLevelStore(
+            nurgling.profiles.ConfigFactory.getConfig(g).getMineLevelsPath()));
     }
 
     /**

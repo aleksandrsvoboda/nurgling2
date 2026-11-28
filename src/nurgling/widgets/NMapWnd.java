@@ -130,9 +130,29 @@ public class NMapWnd extends MapWnd {
         }
     }
 
+    /**
+     * The mine level of the segment the map shows: the character's own when it is that segment,
+     * otherwise what the recorded grids in it say. Null for no badge.
+     */
+    private nurgling.minelevel.MineLevelTracker.Status shownMineLevel() {
+        MiniMap.Location d = view.dloc;
+        if((d == null) || (ui == null) || !(ui.gui instanceof NGameUI))
+            return(null);
+        nurgling.minelevel.MineLevelTracker t = ((NGameUI) ui.gui).mineLevel;
+        if(t == null)
+            return(null);
+        MiniMap.Location s = view.sessloc;
+        if((s != null) && (s.seg.id == d.seg.id) && (t.status() != null))
+            return(t.status());
+        Integer l = t.store().segmentLevel(view.file, d.seg.id);
+        return((l == null) ? null : new nurgling.minelevel.MineLevelTracker.Status(l, true));
+    }
+
     public NMapWnd(MapFile file, MapView mv, Coord sz, String title) {
         super(file, mv, sz, title);
         searchRes = Resource.local().loadwait("alttex/selectedtex").layer(Resource.imgc);
+        if(view instanceof NMiniMap)
+            ((NMiniMap) view).levelSource = this::shownMineLevel;
 
         bar = add(new TopBar());
         buildBar();

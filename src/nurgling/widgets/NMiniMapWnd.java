@@ -409,6 +409,48 @@ public class NMiniMapWnd extends Widget{
             follow(new MapLocator(map));
             c = new Coord(0,0);
             this.map = map;
+            levelSource = () -> {
+                nurgling.minelevel.MineLevelTracker t = tracker();
+                return((t == null) ? null : t.status());
+            };
+        }
+
+        private nurgling.minelevel.MineLevelTracker tracker() {
+            return(((ui != null) && (ui.gui instanceof NGameUI)) ? ((NGameUI) ui.gui).mineLevel : null);
+        }
+
+        @Override
+        public boolean mousedown(MouseDownEvent ev) {
+            if((ev.b == 3) && (levelBadge.area != null) && levelBadge.area.contains(ev.c)) {
+                openLevelMenu();
+                return(true);
+            }
+            return(super.mousedown(ev));
+        }
+
+        /** Right-click on the badge: the player sets the level of the grid they stand on. */
+        private void openLevelMenu() {
+            nurgling.minelevel.MineLevelTracker t = tracker();
+            if((t == null) || (t.status() == null))
+                return;
+            String[] opts = new String[9];
+            for(int i = 0; i < opts.length; i++)
+                opts[i] = L10n.get("minelevel.set", i + 1);
+            nurgling.NFlowerMenu menu = new nurgling.NFlowerMenu(opts) {
+                public boolean mousedown(MouseDownEvent ev) {
+                    if(super.mousedown(ev))
+                        nchoose(null);
+                    return(true);
+                }
+
+                @Override
+                public void nchoose(NPetal option) {
+                    if(option != null)
+                        t.setLevel(option.num + 1);
+                    uimsg("cancel");
+                }
+            };
+            ui.root.add(menu, ui.mc);
         }
 
         public boolean dragp(int button) {
