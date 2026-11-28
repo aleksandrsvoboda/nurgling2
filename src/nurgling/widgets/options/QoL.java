@@ -26,6 +26,7 @@ public class QoL extends Panel {
     private CheckBox showCSprite;
     private CheckBox miningOL;
     private CheckBox minesweeperOL;
+    private CheckBox showMineLevel;
     private CheckBox tracking;
     private CheckBox crime;
     private CheckBox swimming;
@@ -310,6 +311,7 @@ public class QoL extends Panel {
         leftPrev = leftColumn.add(new Label("● " + L10n.get("qol.section.map_overlays")), leftPrev.pos("bl").adds(0, 15));
         leftPrev = miningOL = leftColumn.add(new CheckBox(L10n.get("qol.mining_overlay")), leftPrev.pos("bl").adds(0, 5));
         leftPrev = minesweeperOL = leftColumn.add(new CheckBox(L10n.get("qol.minesweeper_overlay")), leftPrev.pos("bl").adds(0, 5));
+        leftPrev = showMineLevel = leftColumn.add(new CheckBox(L10n.get("qol.mine_level")), leftPrev.pos("bl").adds(0, 5));
         leftPrev = showPersonalClaims = leftColumn.add(new CheckBox(L10n.get("qol.personal_claims")), leftPrev.pos("bl").adds(0, 5));
         leftPrev = showVillageClaims = leftColumn.add(new CheckBox(L10n.get("qol.village_claims")), leftPrev.pos("bl").adds(0, 5));
         leftPrev = showRealmOverlays = leftColumn.add(new CheckBox(L10n.get("qol.realm_overlays")), leftPrev.pos("bl").adds(0, 5));
@@ -464,6 +466,7 @@ public class QoL extends Panel {
 
         miningOL.a = getBool(NConfig.Key.miningol);
         minesweeperOL.a = getBool(NConfig.Key.minesweeperol);
+        showMineLevel.a = getBool(NConfig.Key.showMineLevel);
         tracking.a = getBool(NConfig.Key.tracking);
         crime.a = getBool(NConfig.Key.crime);
         swimming.a = getBool(NConfig.Key.swimming);
@@ -582,6 +585,7 @@ public class QoL extends Panel {
     public void syncMiningOverlay() {
         miningOL.a = getBool(NConfig.Key.miningol);
         minesweeperOL.a = getBool(NConfig.Key.minesweeperol);
+        showMineLevel.a = getBool(NConfig.Key.showMineLevel);
     }
 
     @Override
@@ -609,6 +613,7 @@ public class QoL extends Panel {
         boolean oldMiningOL = getBool(NConfig.Key.miningol);
         NConfig.set(NConfig.Key.miningol, miningOL.a);
         NConfig.set(NConfig.Key.minesweeperol, minesweeperOL.a);
+        NConfig.set(NConfig.Key.showMineLevel, showMineLevel.a);
         if(oldMiningOL != miningOL.a) {
             // Sync with minimap button
             if(NUtils.getGameUI() != null && NUtils.getGameUI().mmapw != null && NUtils.getGameUI().mmapw.minesup != null) {

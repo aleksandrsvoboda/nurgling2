@@ -62,6 +62,7 @@ public class NGameUI extends GameUI
     public nurgling.widgets.LevelPlanWindow levelPlanWindow = null;
     public nurgling.forage.ForageRecorder forageRecorder;
     public monitoring.PileWatch pileWatch;
+    public nurgling.minelevel.MineLevelTracker mineLevel;
     public nurgling.widgets.ForageSearchWindow forageSearchWindow = null;
     public nurgling.timers.TimerNotifier timerNotifier;
     public nurgling.todo.TaskDeadlines taskDeadlines;
@@ -294,6 +295,7 @@ public class NGameUI extends GameUI
         levelPlans = nurgling.sessions.SessionManager.getInstance().levelPlans(genus);
         forageRecorder = new nurgling.forage.ForageRecorder(this);
         pileWatch = new monitoring.PileWatch(this);
+        mineLevel = new nurgling.minelevel.MineLevelTracker(this, nurgling.sessions.SessionManager.getInstance().mineLevels(genus));
         timerNotifier = new nurgling.timers.TimerNotifier(this);
         taskDeadlines = new nurgling.todo.TaskDeadlines(this);
         add(timersPanel = new nurgling.widgets.timers.TimersPanel(), new Coord(100, 100));
@@ -388,6 +390,8 @@ public class NGameUI extends GameUI
             forageRecorder.tick();
         if(pileWatch != null)
             pileWatch.tick();
+        if(mineLevel != null)
+            mineLevel.tick();
         /* Last, so widgets that show themselves every tick are hidden again before anything is drawn. */
         commanderScreen.tick();
     }
@@ -406,6 +410,8 @@ public class NGameUI extends GameUI
             forageStore.flush();
         if(levelPlans != null)
             levelPlans.flush();
+        if(mineLevel != null)
+            mineLevel.store().flush();
         /* Take this character's published position out on the way down. It would age out on its own
          * within the minute, but that minute is a minute of showing someone who has left, and
          * "logged out" and "standing still" are exactly the two states these markers exist to tell

@@ -26,6 +26,9 @@ NMiniMap extends MiniMap {
     public static final Color VIEW_BG_COLOR = new Color(255, 255, 255, 60);
     public static final Color VIEW_BORDER_COLOR = new Color(0, 0, 0, 128);
     public final ExploredArea exploredArea = new ExploredArea(this);
+    /** The mine level badge at the top centre; drawn when {@link #levelSource} gives a status. */
+    public final nurgling.minelevel.MineLevelBadge levelBadge = new nurgling.minelevel.MineLevelBadge();
+    public java.util.function.Supplier<nurgling.minelevel.MineLevelTracker.Status> levelSource = null;
     private final MinimapExploredAreaRenderer exploredRenderer = new MinimapExploredAreaRenderer();
 
     private String currentTerrainName = null;
@@ -272,6 +275,15 @@ NMiniMap extends MiniMap {
             this.wasInsideVisibleArea = true;  // Assume object starts inside visible area
             this.objectExists = true;          // Object exists when mark is created
         }
+    }
+
+    @Override
+    public void draw(GOut g) {
+        super.draw(g);
+        nurgling.minelevel.MineLevelTracker.Status s = null;
+        if((levelSource != null) && Boolean.TRUE.equals(NConfig.get(NConfig.Key.showMineLevel)))
+            s = levelSource.get();
+        levelBadge.draw(g, sz, s);
     }
 
     @Override
