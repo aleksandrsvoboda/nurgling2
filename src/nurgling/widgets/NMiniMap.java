@@ -283,7 +283,15 @@ NMiniMap extends MiniMap {
         nurgling.minelevel.MineLevelTracker.Status s = null;
         if((levelSource != null) && Boolean.TRUE.equals(NConfig.get(NConfig.Key.showMineLevel)))
             s = levelSource.get();
-        levelBadge.draw(g, sz, s);
+        levelBadge.draw(g, levelBadgeAnchor(), s);
+    }
+
+    /**
+     * Where the mine level badge goes: its right edge (x) and its vertical middle (y). The top right
+     * corner, clear of the hovered tile's terrain name at the top centre.
+     */
+    protected Coord levelBadgeAnchor() {
+        return(Coord.of(sz.x - UI.scale(4), UI.scale(13)));
     }
 
     @Override

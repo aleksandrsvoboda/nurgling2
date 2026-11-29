@@ -425,6 +425,15 @@ public class NMiniMapWnd extends Widget{
             };
         }
 
+        /** Just left of the button that opens the big map, level with it. */
+        @Override
+        protected Coord levelBadgeAnchor() {
+            ACheckBox b = (parent instanceof NMiniMapWnd) ? ((NMiniMapWnd) parent).map_box : null;
+            if(b == null)
+                return(super.levelBadgeAnchor());
+            return(Coord.of(b.c.x - c.x - UI.scale(3), b.c.y - c.y + b.sz.y / 2));
+        }
+
         private nurgling.minelevel.MineLevelTracker tracker() {
             return(((ui != null) && (ui.gui instanceof NGameUI)) ? ((NGameUI) ui.gui).mineLevel : null);
         }
