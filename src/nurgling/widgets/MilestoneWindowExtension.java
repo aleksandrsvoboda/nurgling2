@@ -184,6 +184,8 @@ public final class MilestoneWindowExtension {
                 Road r = roadOf(b);
                 if (r != null && ui != null)
                     SessionManager.getInstance().squad().onRoadButton(ui, r.name, r.n, b.text.text);
+                if (ui != null && ui.gui != null && ui.gui.mineLevel != null && "Travel".equals(b.text.text))
+                    ui.gui.mineLevel.roadTravel();
                 if (press != null)
                     press.run();
             };

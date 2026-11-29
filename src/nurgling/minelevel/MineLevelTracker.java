@@ -16,7 +16,8 @@ import java.util.Map;
  * places with rock, cave or dug-out floor tiles and no void ("nil") tiles - cellars have dug-out
  * floor and void, houses boards and void. The surface leads only to level 1, so arriving in a mine from the
  * surface is level 1 whatever the entrance, and climbing out to the surface by a minehole or a
- * cave mouth means we were on level 1.
+ * cave mouth means we were on level 1. Roads (milestones and roadsigns) never change level: Travel
+ * takes the character's body away for the road-ball preview and brings it back at the road's end.
  */
 public class MineLevelTracker {
     private static final double SAMPLE_S = 0.2;
@@ -24,6 +25,8 @@ public class MineLevelTracker {
     private static final double ARRIVAL_S = 3.0;
     private static final double PORTAL_TILES = 2.0;
     private static final double JUMP_TILES = 3.0;
+    /** How long after Travel is pressed the road-ball preview may take to start (the walk to the post, loading). */
+    private static final double ROAD_WAIT_S = 20.0;
 
     enum Portal {NONE, LADDER, MINEHOLE, CAVE_SURFACE, CAVE_MINE}
 
@@ -61,6 +64,9 @@ public class MineLevelTracker {
     private volatile Status status = null;
     private volatile long statusGrid = 0;
     private long statusRev = -1;
+    /** When Travel was last pressed on a road, or -1; and whether its preview (no player body) has begun. */
+    private double roadPressed = -1;
+    private boolean roadPreview = false;
 
     public MineLevelTracker(NGameUI gui, MineLevelStore store) {
         this.gui = gui;
@@ -78,6 +84,12 @@ public class MineLevelTracker {
             store.anchor(statusGrid, level);
     }
 
+    /** Travel was pressed on a milestone or roadsign: if the character goes, it stays on this level. */
+    public void roadTravel() {
+        roadPressed = Utils.rtime();
+        roadPreview = false;
+    }
+
     public void tick() {
         double now = Utils.rtime();
         if(now < next)
@@ -86,8 +98,11 @@ public class MineLevelTracker {
         if((gui.map == null) || (gui.ui == null) || (gui.ui.sess == null))
             return;
         Gob player = gui.map.player();
-        if(player == null)
+        if(player == null) {
+            if(roadPressed >= 0)
+                roadPreview = true;
             return;
+        }
         Glob glob = gui.ui.sess.glob;
         MCache map = glob.map;
         MCache.Grid grid;
@@ -97,16 +112,27 @@ public class MineLevelTracker {
         if((grid == null) || grid.removed)
             return;
         int reset = map.mapresetseq;
+        /* The body is back after a road preview: at the road's end, or at the post when the player stayed. */
+        boolean road = false;
+        if(roadPressed >= 0) {
+            if(roadPreview) {
+                road = true;
+                roadPressed = -1;
+                roadPreview = false;
+            } else if(now - roadPressed > ROAD_WAIT_S) {
+                roadPressed = -1;
+            }
+        }
 
         if(!started) {
             started = true;
             arrival = new Arrival(grid.id, null, grid, now + ARRIVAL_S);
         } else if(grid.id != lastGrid) {
             boolean teleport = (reset != lastReset) || (player.rc.dist(lastRc) > JUMP_TILES * MCache.tilesz.x);
-            if(teleport) {
+            if(teleport && !road) {
                 arrival = new Arrival(lastGrid, store.has(lastGrid) || Boolean.TRUE.equals(kinds.get(lastGrid)), grid, now + ARRIVAL_S);
             } else {
-                /* Walked on before the landing was worked out: settle it with what we have, first. */
+                /* Walked, or travelled a road. A landing not worked out yet is settled with what we have, first. */
                 if(arrival != null)
                     resolve(glob, player, map, now, true);
                 if(store.has(lastGrid))
