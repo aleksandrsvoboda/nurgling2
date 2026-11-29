@@ -20,6 +20,7 @@ public class NMiniMapWnd extends Widget{
     public static final KeyBinding kb_fog = KeyBinding.get("mwnd_fog", KeyMatch.nil);
     public static final KeyBinding kb_resourcetimers = KeyBinding.get("mwnd_resourcetimers", KeyMatch.nil);
     public static final KeyBinding kb_routewalker = KeyBinding.get("mwnd_routewalker", KeyMatch.nil);
+    public static final KeyBinding kb_minelevel = KeyBinding.get("mwnd_minelevel", KeyMatch.nil);
     public static class NMenuCheckBox extends ICheckBox {
         public NMenuCheckBox(String base, KeyBinding gkey, String tooltip) {
             super(base, "/u", "/d", "/h", "/dh");
@@ -257,6 +258,15 @@ public class NMiniMapWnd extends Widget{
         minesup.changed(a -> switchStatus("miningol", a));
         minesup.a = (Boolean) NConfig.get(NConfig.Key.miningol);
         buttons.add(minesup);
+
+        ACheckBox mineLevel = new NMenuCheckBox("nurgling/hud/buttons/toggle_panel/minelevel", kb_minelevel, L10n.get("minimap.mine_level"));
+        /* Read from the setting rather than kept in the button: QoL has the same checkbox. */
+        mineLevel.state(() -> (Boolean) NConfig.get(NConfig.Key.showMineLevel));
+        mineLevel.set(a -> {
+            NConfig.set(NConfig.Key.showMineLevel, a);
+            NConfig.needUpdate();
+        });
+        buttons.add(mineLevel);
 
         geoloc = new IButton(Resource.loadsimg("nurgling/hud/buttons/toggle_panel/geoloc/d"), Resource.loadsimg("nurgling/hud/buttons/toggle_panel/geoloc/u"), Resource.loadsimg("nurgling/hud/buttons/toggle_panel/geoloc/h"), new Runnable() {
             @Override
