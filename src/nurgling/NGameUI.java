@@ -84,6 +84,8 @@ public class NGameUI extends GameUI
     public MineralSearchWindow mineralSearchWindow = null;
     public final Map<String, TreeLocationDetailsWindow> openTreeDetailWindows = new HashMap<>();
     public LabeledMarkService labeledMarkService;
+    /** Marks "Something glimmers in the vein." on the map; see {@link nurgling.tools.GlimmerWatch}. */
+    public nurgling.tools.GlimmerWatch glimmers;
     public MapToolsWindow mapToolsWindow = null;
     public RouteWalkerWindow routeWalkerWindow = null;
     public StudyDeskPlannerWidget studyDeskPlanner = null;
@@ -280,6 +282,8 @@ public class NGameUI extends GameUI
         peerPositionService = new PeerPositionService(this);
         villageQuests = new nurgling.widgets.quest.VillageQuestStore();
         treeLocationService = new TreeLocationService(this, genus);
+        // Before the mark service: it registers the glimmer icon ahead of any saved copy.
+        glimmers = new nurgling.tools.GlimmerWatch(this);
         labeledMarkService = new LabeledMarkService(this, genus);
         // These widgets depend on areas which is created in GameUI constructor
         // Position NEditFolderName relative to areas widget
@@ -1298,6 +1302,8 @@ public class NGameUI extends GameUI
     public boolean msg(UI.Notice msg) {
         String text = msg.message();
         notices.add(text);
+        if (glimmers != null)
+            glimmers.onNotice(text);
         if (text != null && text.contains("Quality")) {
             if(map.clickedGob!=null)
             {

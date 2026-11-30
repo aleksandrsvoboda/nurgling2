@@ -98,7 +98,10 @@ public class ProspectMarkSettings implements JConf {
         if(!master)
             return false;
         Entry entry = entry(kind);
-        return entry.enabled && (Math.round(quality) >= entry.threshold);
+        if(!entry.enabled)
+            return false;
+        // A glimmer carries no quality; a threshold set for every kind must not hide it.
+        return kind == ProspectKind.GLIMMER || Math.round(quality) >= entry.threshold;
     }
 
     @Override

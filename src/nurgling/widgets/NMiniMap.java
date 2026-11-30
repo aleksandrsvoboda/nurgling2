@@ -1972,7 +1972,11 @@ NMiniMap extends MiniMap {
             LabeledMarkClusters.Cluster cluster = hits.get(i);
             long best = Math.round(cluster.best().quality);
             String line;
-            if(cluster.marks.size() == 1) {
+            if(cluster.best().kind == nurgling.conf.ProspectKind.GLIMMER) {
+                line = L10n.get("maptools.glimmer_tip");
+                if(cluster.marks.size() > 1)
+                    line += " ×" + cluster.marks.size();
+            } else if(cluster.marks.size() == 1) {
                 line = String.format("%s q%d", cluster.type, best);
             } else {
                 line = String.format("%s ×%d · q%d–q%d", cluster.type, cluster.marks.size(),

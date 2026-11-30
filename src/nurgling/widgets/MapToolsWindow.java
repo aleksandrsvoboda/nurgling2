@@ -207,6 +207,13 @@ public class MapToolsWindow extends Window {
                 settings().setEnabled(kind, val);
                 store();
             });
+            /* A glimmer carries no quality, so its row has no threshold to set. */
+            if(kind == ProspectKind.GLIMMER) {
+                entry = null;
+                count = tab.add(new Label("-"), COUNT_X, y);
+                height = alignRow(y, box, count) + ROW_GAP;
+                return;
+            }
             entry = tab.add(new TextEntry(ENTRY_W, String.valueOf(settings().threshold(kind))) {
                 @Override
                 public void changed() {
@@ -233,6 +240,8 @@ public class MapToolsWindow extends Window {
 
         /** Rewrite the field from the stored (clamped) value. */
         void sync() {
+            if(entry == null)
+                return;
             String val = String.valueOf(settings().threshold(kind));
             if(!val.equals(entry.text()))
                 entry.settext(val);

@@ -385,8 +385,11 @@ public class NUtils
             Coord2d pos
     )
             throws InterruptedException {
-        getGameUI().ui.rcvr.rcvmsg(getUI().getMenuGridId(), "act", "mine");
-        getGameUI().map.wdgmsg("click", Coord.z, pos.floor(posres), 1, 0, 0);
+        NGameUI gui = getGameUI();
+        if (gui.glimmers != null)
+            gui.glimmers.minedAt(pos);
+        gui.ui.rcvr.rcvmsg(getUI().getMenuGridId(), "act", "mine");
+        gui.map.wdgmsg("click", Coord.z, pos.floor(posres), 1, 0, 0);
 
     }
 
