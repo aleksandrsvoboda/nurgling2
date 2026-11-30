@@ -154,9 +154,9 @@ public class RockResourceMapper {
         registerItemAlias("Silvershine", "argentite");
         registerItemAlias("Wine Glance", "cuprite");
         registerItemAlias("Lead Glance", "leadglance");
-        registerItemAlias("Leaf Ore", "petzite");
+        registerItemAlias("Leaf Ore", "nagyagite");
         registerItemAlias("Schrifterz", "sylvanite");
-        registerItemAlias("Direvein", "nagyagite");
+        registerItemAlias("Direvein", "petzite");
         registerItemAlias("Quarryartz", "quartz");
         registerItemAlias("Rock Salt", "halite");
         registerItemAlias("Korund", "corund");
