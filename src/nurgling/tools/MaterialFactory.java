@@ -6,6 +6,7 @@ import haven.res.lib.vmat.Materials;
 import nurgling.NGob;
 import nurgling.NStyle;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -54,35 +55,31 @@ public class MaterialFactory {
         });
     }
 
+    /** Chest material layer that holds the wood; the lid's wood (layer 3) is a link to it. */
+    private static final int CHEST_WOOD = 1;
+
     /**
-     * Get cached chest materials to prevent shader explosion.
-     * By caching the Material objects, all chests of the same status share the same shader.
+     * Cached chest materials, so all chests of one status share a shader.
+     * The tint is merged over the wood layer's own material so it keeps the chest's plank
+     * overlay (otex) and bump map. The lid gets the tint through the vmat wrap on top of
+     * that same material, so replacing the layer outright left the box flatter and brighter
+     * than its lid. Every chest layer asks for its materials with its own base, so only the
+     * wood layer's request builds (and caches) the merged material.
      */
-    private static Map<Integer, Material> getCachedChestMaterials(String name, Status status) {
-        getMaterialsCache.computeIfAbsent(name, k -> new ConcurrentHashMap<>());
-        Map<Status, Map<Integer, Material>> statusMap = getMaterialsCache.get(name);
+    private static Map<Integer, Material> getCachedChestMaterials(String name, Status status, Material base) {
+        if (!(base instanceof Material.ResMaterial) || ((Material.ResMaterial) base).id != CHEST_WOOD)
+            return Collections.emptyMap();
+        Map<Status, Map<Integer, Material>> statusMap = getMaterialsCache.computeIfAbsent(name, k -> new ConcurrentHashMap<>());
 
         return statusMap.computeIfAbsent(status, s -> {
-            Map<Integer, Material> result = new HashMap<>();
-
+            String tex;
             switch (status) {
-                case FREE: {
-                    TexR rt0 = getTexR("nurgling/tex/pinefree-tex", 0);
-                    result.put(1, constructMaterial(rt0, null));
-                    break;
-                }
-                case FULL: {
-                    TexR rt0 = getTexR("nurgling/tex/pinefull-tex", 0);
-                    result.put(1, constructMaterial(rt0, null));
-                    break;
-                }
-                case NOTFREE: {
-                    TexR rt0 = getTexR("nurgling/tex/pinenf-tex", 0);
-                    result.put(1, constructMaterial(rt0, null));
-                    break;
-                }
+                case FREE: tex = TEX_PINEFREE; break;
+                case FULL: tex = TEX_PINEFULL; break;
+                case NOTFREE: tex = TEX_PINENF; break;
+                default: return Collections.emptyMap();
             }
-            return result;
+            return Collections.singletonMap(CHEST_WOOD, Materials.stdmerge(base, constructMaterial(getTexR(tex, 0), null)));
         });
     }
 
@@ -135,7 +132,7 @@ public class MaterialFactory {
                 }
                 break;
             case "gfx/terobjs/chest":
-                    return getCachedChestMaterials(name, status);
+                    return getCachedChestMaterials(name, status, mat);
 
             case "gfx/terobjs/largechest": {
                 // The wood is an atlas, so the tint lives in recoloured copies of it; the metal is left alone.
