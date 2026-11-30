@@ -6,6 +6,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -26,6 +27,8 @@ public class CheeseRackMemory {
     public static final String FILE_NAME = "cheese_racks.nurgling.json";
     /** At most one write this often. */
     private static final long SAVE_EVERY_MS = 5000;
+    /** An open rack re-checks its trays every second; only a check this much newer is worth a write. */
+    private static final long CHECKED_WRITE_MS = 10L * 60 * 1000;
     /** Racks not seen for this long are dropped. */
     private static final long FORGET_AFTER_MS = 60L * 24 * 3600 * 1000;
 
@@ -44,6 +47,8 @@ public class CheeseRackMemory {
         final CheeseRackShelves.Memory[] shelves = new CheeseRackShelves.Memory[CheeseRackShelves.SHELVES];
         long updated;
         long seen;
+        /** The loaded rack (its gob) the shelves' overlay ids were last read from; not saved. */
+        WeakReference<Object> load;
     }
 
     private final String path;
@@ -63,12 +68,16 @@ public class CheeseRackMemory {
     /**
      * Records what a rack's shelves hold now.
      *
+     * Overlay ids only tell trays apart within one load of the rack: the server numbers them anew
+     * each time the rack comes into view (seen: the same trays came back with new ids after a
+     * relog). Within a load a new id is a new tray. Across loads a tray at the tier we remember, or
+     * one tier up (it aged while we were away), is taken to be the same tray.
+     *
+     * @param load the loaded rack (its gob): the same object for as long as its overlay ids hold
      * @param seen what is on each shelf (index 0 = bottom), null = no tray
-     * @param live true when the rack has been watched long enough that a new tray means it was
-     *             just put there (so its tier now is its tier at placement)
      * @return a copy of what we remember per shelf, after this observation
      */
-    public synchronized CheeseRackShelves.Memory[] observe(String rack, Seen[] seen, boolean live, long now) {
+    public synchronized CheeseRackShelves.Memory[] observe(String rack, Object load, Seen[] seen, long now) {
         Rack r = racks.get(rack);
         boolean changed = false;
         if (r == null) {
@@ -76,6 +85,9 @@ public class CheeseRackMemory {
             racks.put(rack, r);
             changed = true;
         }
+        boolean sameLoad = r.load != null && r.load.get() == load;
+        if (!sameLoad)
+            r.load = new WeakReference<>(load);
         for (int i = 0; i < CheeseRackShelves.SHELVES; i++) {
             Seen s = seen[i];
             CheeseRackShelves.Memory m = r.shelves[i];
@@ -84,8 +96,11 @@ public class CheeseRackMemory {
                     r.shelves[i] = null;
                     changed = true;
                 }
-            } else if (m == null || m.olId != s.olId || s.tier < m.baseTier) {
-                r.shelves[i] = new CheeseRackShelves.Memory(s.olId, s.tier, now, live);
+            } else if (m == null || s.tier < m.baseTier || (sameLoad ? m.olId != s.olId : s.tier > m.baseTier + 1)) {
+                r.shelves[i] = new CheeseRackShelves.Memory(s.olId, s.tier, now);
+                changed = true;
+            } else if (m.olId != s.olId) {
+                m.olId = s.olId;
                 changed = true;
             }
         }
@@ -99,7 +114,8 @@ public class CheeseRackMemory {
     }
 
     /**
-     * Records the content names read from the open rack.
+     * Records what the open rack's window showed: every tray on the rack was checked at its shelf
+     * tier now, and the content names that could be matched to a shelf.
      *
      * @param names per shelf: the content name, "" for an empty tray, null when not read
      */
@@ -110,7 +126,12 @@ public class CheeseRackMemory {
         boolean changed = false;
         for (int i = 0; i < CheeseRackShelves.SHELVES; i++) {
             CheeseRackShelves.Memory m = r.shelves[i];
-            if (m == null || names[i] == null || names[i].isEmpty())
+            if (m == null)
+                continue;
+            if (now - m.checked > CHECKED_WRITE_MS)
+                changed = true;
+            m.checked = now;
+            if (names[i] == null || names[i].isEmpty())
                 continue;
             if (!names[i].equals(m.cheese) || m.cheeseTier != tiers[i]) {
                 m.cheese = names[i];
@@ -196,11 +217,12 @@ public class CheeseRackMemory {
             s.put("ol", m.olId);
             s.put("base", m.baseTier);
             s.put("since", m.since);
-            s.put("live", m.placedLive);
             if (m.cheese != null) {
                 s.put("cheese", m.cheese);
                 s.put("cheeseTier", m.cheeseTier);
             }
+            if (m.checked > 0)
+                s.put("checked", m.checked);
             arr.put(s);
         }
         o.put("shelves", arr);
@@ -216,12 +238,12 @@ public class CheeseRackMemory {
             JSONObject s = arr.optJSONObject(i);
             if (s == null)
                 continue;
-            CheeseRackShelves.Memory m = new CheeseRackShelves.Memory(s.optInt("ol"), s.optInt("base"),
-                    s.optLong("since"), s.optBoolean("live"));
+            CheeseRackShelves.Memory m = new CheeseRackShelves.Memory(s.optInt("ol"), s.optInt("base"), s.optLong("since"));
             if (s.has("cheese")) {
                 m.cheese = s.optString("cheese");
                 m.cheeseTier = s.optInt("cheeseTier");
             }
+            m.checked = s.optLong("checked", 0);
             r.shelves[i] = m;
         }
         return r;
@@ -233,9 +255,10 @@ public class CheeseRackMemory {
             CheeseRackShelves.Memory m = r.shelves[i];
             if (m == null)
                 continue;
-            CheeseRackShelves.Memory c = new CheeseRackShelves.Memory(m.olId, m.baseTier, m.since, m.placedLive);
+            CheeseRackShelves.Memory c = new CheeseRackShelves.Memory(m.olId, m.baseTier, m.since);
             c.cheese = m.cheese;
             c.cheeseTier = m.cheeseTier;
+            c.checked = m.checked;
             out[i] = c;
         }
         return out;
