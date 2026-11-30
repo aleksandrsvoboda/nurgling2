@@ -1379,7 +1379,7 @@ public class NGameUI extends GameUI
             }
             photohidden.clear();
             for (Widget w = child; w != null; w = w.next) {
-                if ((w != map) && w.visible) {
+                if ((w != map) && w.visible && !w.detached) {
                     photohidden.add(w);
                     w.hide();
                 }

@@ -65,6 +65,11 @@ public class NMapWnd extends MapWnd {
     private Widget shareDb;
     private boolean sideShown;
     private Coord hoverc;
+    private BarButton popBtn;
+    /** Where the window sat in the game before it popped out, to go back there. */
+    private Coord dockc, docksz;
+    /** Where a title drag started, so a drag out of the game window leaves the docked place as it was. */
+    private Coord dragc = null;
 
     MapToggleButton treeBtn;
     MapToggleButton fishBtn;
@@ -291,6 +296,14 @@ public class NMapWnd extends MapWnd {
         levelsBtn.settip(L10n.get("mapwnd.levels_tip"));
 
         /* Right-hand group, built right to left. */
+        popBtn = bar.right(new BarButton("mappopout"));
+        popBtn.state(() -> detached).click(() -> {
+                nurgling.widgets.popout.MapPopout pop = popout();
+                if(pop != null)
+                    pop.toggle();
+            });
+        popBtn.settip(L10n.get("mapwnd.popout_tip"));
+        popBtn.hide(); // Shown once the window is in a client that can open OS windows
         BarButton listBtn = bar.right(new BarButton("maplist"));
         listBtn.state(() -> sideShown).set(this::showSide).settip(L10n.get("mapwnd.list_tip"));
         bar.rseparator();
@@ -1534,6 +1547,11 @@ public class NMapWnd extends MapWnd {
         dbCheck -= dt;
         if(dbCheck <= 0) {
             dbCheck = 0.5;
+            boolean canpop = (popout() != null);
+            if(popBtn.visible() != canpop) {
+                popBtn.show(canpop);
+                relayout();
+            }
             /* Players only shows while somebody is online, so the row reflows when that changes. */
             boolean anyone = roster.count() > 0;
             if(playersBtn.visible() != anyone) {
@@ -1591,6 +1609,57 @@ public class NMapWnd extends MapWnd {
             }
         }
         return null;
+    }
+
+    /* ---------------------------------------------------------------- pop-out */
+
+    /** The client window's pop-out, or null where there is none (headless, web seats). */
+    private nurgling.widgets.popout.MapPopout popout() {
+        if((ui == null) || (ui.loop == null) || !nurgling.widgets.popout.MapPopout.available())
+            return(null);
+        return(ui.loop.popout());
+    }
+
+    /**
+     * Into or out of the pop-out window. Out, the window has no frame of its own (the OS window
+     * gives it one) and is sized to that window; back in, it returns to where it was.
+     */
+    public void popped(boolean out) {
+        if(out == detached)
+            return;
+        if(openFly != null)
+            closeFly();
+        if(out) {
+            dockc = this.c;
+            docksz = csz();
+            chdeco(null);
+            detached = true;
+        } else {
+            detached = false;
+            chdeco(makedeco());
+            if(docksz != null)
+                resize(docksz);
+            if(dockc != null)
+                this.c = dockc;
+            if(parent != null)
+                this.c = this.c.max(Coord.z).min(parent.sz.sub(this.sz).max(Coord.z));
+        }
+    }
+
+    /** Its place in the game window, also while it is popped out. */
+    public Coord dockedc() {
+        return((detached && (dockc != null)) ? dockc : this.c);
+    }
+
+    /** Its content size in the game window, also while it is popped out. */
+    public Coord dockedcsz() {
+        return((detached && (docksz != null)) ? docksz : csz());
+    }
+
+    @Override
+    public void drag(Coord off) {
+        dragc = this.c;
+        super.drag(off);
     }
 
     /** The map view is always an NMiniMap; MapWnd only declares it as a MiniMap. */
@@ -1716,6 +1785,20 @@ public class NMapWnd extends MapWnd {
 
     @Override
     public boolean mouseup(MouseUpEvent ev) {
+        /* Let go of the title past the game window's edge: the map pops out right there. */
+        if(dragging() && !detached && (ui.pointerin == null)) {
+            boolean outside = !ev.c.add(rootpos()).isect(Coord.z, ui.root.sz);
+            Coord from = dragc;
+            boolean ret = super.mouseup(ev);
+            nurgling.widgets.popout.MapPopout pop = popout();
+            java.awt.PointerInfo pi = outside ? java.awt.MouseInfo.getPointerInfo() : null;
+            if((pop != null) && (pi != null)) {
+                if(from != null)
+                    this.c = from;
+                pop.popoutat(pi.getLocation());
+            }
+            return(ret);
+        }
         if(ev.b == 1 && pressedPin != null) {
             dropPin(ev.c);
             return true;

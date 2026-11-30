@@ -2038,7 +2038,7 @@ NMiniMap extends MiniMap {
             }
         };
         menu.shiftMode = true;
-        ui.root.add(menu, ui.mc);
+        popupHost().add(menu, ui.mc.sub(popupHost().rootpos()));
     }
 
     /* ---------------- Forage finds ---------------- */
@@ -2261,7 +2261,13 @@ NMiniMap extends MiniMap {
             }
         };
         menu.shiftMode = true;
-        ui.root.add(menu, ui.mc);
+        popupHost().add(menu, ui.mc.sub(popupHost().rootpos()));
+    }
+
+    /** Where a menu opened from the map goes: the pop-out map while the pointer is in it, so the
+     * menu opens in that window, otherwise the main window's root. */
+    private Widget popupHost() {
+        return((ui.pointerin != null) ? ui.pointerin : ui.root);
     }
 
     /** Centre the map on a tile and zoom in one step (doubling the scale, up to the maximum). */

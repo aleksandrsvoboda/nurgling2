@@ -516,7 +516,10 @@ public class MapWnd extends Window implements Console.Directory {
 		return(super.mousedown(ev));
 	    if(ev.b == 1) {
 		Coord gc = ev.c.add(rootpos());
-		ui.dispatch(ui.root, new PlaceMarker(gc));
+		/* nurgling: a click in the pop-out map places the marker there, not in
+		 * the main window under the same root position. */
+		Widget to = (ui.pointerin != null) ? ui.pointerin : ui.root;
+		ui.dispatch(to, new PlaceMarker(gc.sub(to.rootpos())));
 		return(true);
 	    } else if(ev.b == 3) {
 		return(ungrab());
