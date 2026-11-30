@@ -27,6 +27,15 @@ public final class CheeseRackShelves {
     public static final int EMPTY = -1;
 
     private static final String TRAY = "gfx/terobjs/items/cheesetray";
+    /** The highest tier any chain reaches: a tray at it is a final cheese, whichever it is. */
+    static final int TOP_TIER = topTier();
+
+    private static int topTier() {
+        int top = 0;
+        for (CheeseBranch b : CheeseBranch.branches)
+            top = Math.max(top, b.steps.size() - 1);
+        return top;
+    }
 
     private CheeseRackShelves() {}
 
@@ -164,35 +173,40 @@ public final class CheeseRackShelves {
         EMPTY,
         /** Aging here: it will go up a tier on this rack. */
         AGING,
+        /**
+         * Aging here and past its wiki time by the clock. The tray on the shelf only goes up a tier
+         * once the rack is opened, so this is the clock's call: open the rack to move it on.
+         */
+        DUE,
         /** Went up a tier on this rack, or was made in this place: move it on. */
         READY,
         /** The last cheese of its chain: done. */
         FINAL,
         /** Its next step needs another place: it will never age on this rack. */
-        WRONG_PLACE,
-        /** First seen already at this tier: it may or may not have aged here. */
-        UNKNOWN
+        WRONG_PLACE
     }
 
     /** What we remember about the tray on one shelf. */
     public static final class Memory {
         /** Overlay id of the tray: a different id is a different tray. */
         public int olId;
-        /** Tier the tray had when we first saw it on this shelf. */
+        /** Tier the tray had when we first saw it on this shelf, taken as its tier when it went on. */
         public int baseTier;
-        /** When we first saw it (epoch ms). */
+        /**
+         * When we first saw it (epoch ms), taken as when it went on. A tray found on a rack has been
+         * there at least this long, so the time it is due by is the latest it can be.
+         */
         public long since;
-        /** We saw the tray go on, so baseTier is its tier at placement and since is its placement time. */
-        public boolean placedLive;
         /** Content name read from the open rack, and the tier it was read at; null when not known. */
         public String cheese;
         public int cheeseTier;
+        /** Last time the open rack's window showed this tray at its shelf tier (epoch ms), 0 = never. */
+        public long checked;
 
-        public Memory(int olId, int baseTier, long since, boolean placedLive) {
+        public Memory(int olId, int baseTier, long since) {
             this.olId = olId;
             this.baseTier = baseTier;
             this.since = since;
-            this.placedLive = placedLive;
         }
     }
 
@@ -206,7 +220,7 @@ public final class CheeseRackShelves {
         public final CheeseBranch.Cheese next;
         /** Wiki hours of the current step here, or -1. */
         public final int stepHours;
-        /** Hours aged here so far, or -1 when the placement time isn't known. */
+        /** Hours on this rack so far (at least), or -1 when not known. */
         public final double agedHours;
 
         Status(State state, int tier, String cheese, CheeseBranch.Cheese next, int stepHours, double agedHours) {
@@ -253,11 +267,12 @@ public final class CheeseRackShelves {
             return new Status(State.EMPTY, tier, null, null, -1, -1);
         String cheese = cheeseNow(m, tier, place);
         boolean wentUp = m != null && tier > m.baseTier;
+        boolean last = cheese != null ? nextSteps(cheese).isEmpty() : tier >= TOP_TIER;
         if (wentUp)
-            return new Status(cheese != null && nextSteps(cheese).isEmpty() ? State.FINAL : State.READY, tier, cheese, null, -1, -1);
+            return new Status(last ? State.FINAL : State.READY, tier, cheese, null, -1, -1);
+        if (last)
+            return new Status(State.FINAL, tier, cheese, null, -1, -1);
         if (cheese != null) {
-            if (nextSteps(cheese).isEmpty())
-                return new Status(State.FINAL, tier, cheese, null, -1, -1);
             // Made in this very place: it already took its step here.
             if (place != null && tier >= 1 && madeIn(cheese) == place)
                 return new Status(State.READY, tier, cheese, null, -1, -1);
@@ -266,14 +281,16 @@ public final class CheeseRackShelves {
                 if (next == null)
                     return new Status(State.WRONG_PLACE, tier, cheese, null, -1, -1);
                 int hours = CheeseStageHours.hours(next.name, place, overrides);
-                double aged = (m != null && m.placedLive) ? (now - m.since) / 3600000.0 : -1;
+                double aged = m != null ? (now - m.since) / 3600000.0 : -1;
+                // Past its time by the clock. If the rack was opened since then and the tray is still
+                // at this tier, the wiki time was short: it keeps aging (overdue) rather than due.
+                if (hours > 0 && aged >= hours && m.checked < m.since + hours * 3600000L)
+                    return new Status(State.DUE, tier, cheese, next, hours, aged);
                 return new Status(State.AGING, tier, cheese, next, hours, aged);
             }
             return new Status(State.AGING, tier, cheese, null, -1, -1);
         }
-        // Name unknown: only the tier tells. Curd can't have aged yet; a tray we saw go on is at its start tier.
-        if (tier == 0 || (m != null && m.placedLive))
-            return new Status(State.AGING, tier, null, null, -1, -1);
-        return new Status(State.UNKNOWN, tier, null, null, -1, -1);
+        // Name unknown: only the tier tells, and it hasn't gone up since we first saw it.
+        return new Status(State.AGING, tier, null, null, -1, -1);
     }
 }

@@ -319,6 +319,8 @@ public class NGItem extends GItem
         if(name.equals("tt") || name.equals("meter")) {
             meterUpdated = System.currentTimeMillis();
         }
+        if(name.equals("tt") && parent instanceof NInventory)
+            ((NInventory) parent).itemInfoChanged();
     }
     @Override
     protected void updateraw()

@@ -40,8 +40,6 @@ import java.util.Map;
  */
 public class NCheeseRackOverlay extends NObjectTexLabel {
     private static final double TICK_EVERY = 0.5;
-    /** New trays in the first seconds after the rack loads are the ones it already had. */
-    private static final long WARMUP_MS = 3000;
     private static final long PLACE_EVERY_MS = 5000;
     private static final String[] SHELF_NAMES = {"Bottom", "Middle", "Top"};
 
@@ -56,7 +54,6 @@ public class NCheeseRackOverlay extends NObjectTexLabel {
     private static final Color DIM = new Color(143, 163, 164);
     private static final Color TEXT = new Color(222, 222, 222);
     private static final Color GREY = new Color(111, 127, 128);
-    private static final Color UNKNOWN_EDGE = new Color(85, 85, 102);
     private static final Color CHIP_BG = new Color(28, 37, 38);
     private static final Color INK = new Color(16, 32, 15);
 
@@ -67,7 +64,6 @@ public class NCheeseRackOverlay extends NObjectTexLabel {
     private static Font font, smallFont;
 
     private final Gob gob;
-    private final long born = System.currentTimeMillis();
     private double acc = TICK_EVERY;
     private CheeseRackShelves.Place place = null;
     private long placeAt = 0;
@@ -137,7 +133,7 @@ public class NCheeseRackOverlay extends NObjectTexLabel {
         if (gui == null || gui.ui == null || gui.ui.core == null)
             return;
         CheeseRackMemory mem = gui.ui.core.cheeseRacks();
-        CheeseRackShelves.Memory[] m = mem.observe(hash, seen, now - born > WARMUP_MS, now);
+        CheeseRackShelves.Memory[] m = mem.observe(hash, gob, seen, now);
         mem.saveIfDue(now, false);
         if (now - placeAt > PLACE_EVERY_MS) {
             place = findPlace(gui);
@@ -235,13 +231,13 @@ public class NCheeseRackOverlay extends NObjectTexLabel {
         out.add(new Seg(name(s), TEXT));
         switch (s.state) {
             case READY: out.add(new Seg("  move", GREEN)); break;
+            case DUE: out.add(new Seg("  due", GREEN)); break;
             case FINAL: out.add(new Seg("  done", ORANGE)); break;
             case WRONG_PLACE: out.add(new Seg("  won't age here", ORANGE)); break;
-            case UNKNOWN: out.add(new Seg("  ?", DIM)); break;
             default: {
                 double left = s.hoursLeft();
                 if (!Double.isNaN(left))
-                    out.add(left > 0 ? new Seg("  ~" + (int) Math.ceil(left) + "h", DIM) : new Seg("  due", TEAL));
+                    out.add(left > 0 ? new Seg("  ~" + (int) Math.ceil(left) + "h", DIM) : new Seg("  overdue", TEAL));
             }
         }
         return out;
@@ -293,6 +289,10 @@ public class NCheeseRackOverlay extends NObjectTexLabel {
                 out.add(new Seg("  finished here, move it", GREEN));
                 out.addAll(nextText(s.cheese));
                 break;
+            case DUE:
+                out.add(new Seg("  should be " + s.next.name + " by now", GREEN));
+                out.add(new Seg("  " + (int) s.agedHours + "h of ~" + s.stepHours + "h, open the rack to move it", DIM));
+                break;
             case FINAL:
                 out.add(new Seg("  final cheese, done", ORANGE));
                 break;
@@ -300,13 +300,12 @@ public class NCheeseRackOverlay extends NObjectTexLabel {
                 out.add(new Seg("  won't age in " + (place == null ? "this place" : place.label.toLowerCase()), ORANGE));
                 out.addAll(nextText(s.cheese));
                 break;
-            case UNKNOWN:
-                out.add(new Seg("  was already this tier when first seen", DIM));
-                break;
             default:
                 if (s.next != null) {
                     out.add(new Seg("  aging into " + s.next.name, TEXT));
-                    if (s.agedHours >= 0 && s.stepHours > 0)
+                    if (s.hoursLeft() <= 0)
+                        out.add(new Seg("  " + (int) s.agedHours + "h of ~" + s.stepHours + "h, still aging when last opened", TEAL));
+                    else if (s.agedHours >= 0 && s.stepHours > 0)
                         out.add(new Seg("  " + (int) s.agedHours + "h of ~" + s.stepHours + "h", DIM));
                     else if (s.stepHours > 0)
                         out.add(new Seg("  ~" + s.stepHours + "h step", DIM));
@@ -337,7 +336,7 @@ public class NCheeseRackOverlay extends NObjectTexLabel {
         List<Seg> out = new ArrayList<>();
         if (m == null || s.state == State.EMPTY)
             return out;
-        out.add(new Seg((m.placedLive ? "placed " : "first seen ") + ago(now - m.since), DIM));
+        out.add(new Seg("first seen " + ago(now - m.since), DIM));
         if (s.cheese == null)
             out.add(new Seg(" · open the rack to see which cheese", DIM));
         return out;
@@ -454,10 +453,9 @@ public class NCheeseRackOverlay extends NObjectTexLabel {
         String text = s.tier <= 0 ? (s.tier == 0 ? "C" : "") : String.valueOf(s.tier);
         switch (s.state) {
             case EMPTY: fill = null; edge = GREY; ink = GREY; break;
-            case READY: fill = GREEN; edge = GREEN; ink = INK; break;
+            case READY: case DUE: fill = GREEN; edge = GREEN; ink = INK; break;
             case FINAL: fill = ORANGE; edge = ORANGE; ink = CHIP_BG; break;
             case WRONG_PLACE: fill = WRONG_BG; edge = ORANGE; ink = ORANGE; break;
-            case UNKNOWN: edge = UNKNOWN_EDGE; ink = DIM; break;
             default:
                 if (s.tier == 0) {
                     edge = CURD_EDGE;
@@ -528,9 +526,8 @@ public class NCheeseRackOverlay extends NObjectTexLabel {
             Color c;
             switch (t.state) {
                 case EMPTY: c = null; break;
-                case READY: c = GREEN; break;
+                case READY: case DUE: c = GREEN; break;
                 case FINAL: case WRONG_PLACE: c = ORANGE; break;
-                case UNKNOWN: c = GREY; break;
                 default: c = t.tier == 0 ? CURD : TEAL;
             }
             if (c == null) {

@@ -68,14 +68,17 @@ public final class CheeseRackReader {
      * UI thread, so it walks the widgets and reads cached item info (never the blocking queries).
      * A name is only recorded where the match is certain: one tray of that tier, or every tray of
      * that tier holding the same cheese.
+     *
+     * @return false while the window or the shelves are still catching up (an item still loading,
+     *         or the window and the shelves not showing the same trays yet): call again
      */
-    public static void learn(NInventory inv, CheeseRackMemory memory, long now) {
+    public static boolean learn(NInventory inv, CheeseRackMemory memory, long now) {
         Gob rack = inv.parentGob;
         if (rack.ngob.hash == null)
-            return;
+            return false;
         CheeseRackMemory.Seen[] shelves = readShelves(rack);
         if (shelves == null)
-            return;
+            return false;
         List<String> names = new ArrayList<>();
         List<Integer> tiers = new ArrayList<>();
         for (Widget w = inv.child; w != null; w = w.next) {
@@ -83,7 +86,7 @@ public final class CheeseRackReader {
                 continue;
             NGItem item = (NGItem) ((WItem) w).item;
             if (item.name() == null)
-                return;
+                return false;
             List<NGItem.NContent> content = item.content();
             if (content == null || content.isEmpty()) {
                 names.add("");
@@ -93,7 +96,7 @@ public final class CheeseRackReader {
             String name = content.get(0).name();
             Integer tier = CheeseRackShelves.tierOfName(name);
             if (tier == null)
-                return;
+                return true;
             names.add(name);
             tiers.add(tier);
         }
@@ -106,7 +109,9 @@ public final class CheeseRackReader {
         a.sort(null);
         b.sort(null);
         if (!a.equals(b))
-            return;
+            return false;
+        // Record the shelves first, so a tray put on a moment ago is the one that gets its name.
+        memory.observe(rack.ngob.hash, rack, shelves, now);
 
         String[] out = new String[CheeseRackShelves.SHELVES];
         int[] outTiers = new int[CheeseRackShelves.SHELVES];
@@ -129,6 +134,7 @@ public final class CheeseRackReader {
             }
         }
         memory.learn(rack.ngob.hash, out, outTiers, now);
+        return true;
     }
 
     private static String resName(Indir<Resource> res) {

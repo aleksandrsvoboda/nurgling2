@@ -51,8 +51,9 @@ public class NInventory extends Inventory
     private Widget stackSortBtnRef;
     short[][] oldinv = null;
     public Gob parentGob = null;
-    /** Seconds until this window next reads cheese names, when it belongs to a cheese rack. */
-    private double cheeseRackLearnIn = 0;
+    /** Something this window shows changed (it opened, a tray went in or out, an item's info came in):
+     *  when it is a cheese rack, read its trays on the next tick, and again each tick until they read. */
+    private boolean cheeseRackChanged = true;
     long lastUpdate = 0;
     
     // Track pending item removals from cache (for items consumed while container is open)
@@ -305,6 +306,18 @@ public class NInventory extends Inventory
     @Override
     public void addchild(Widget child, Object... args) {
         super.addchild(child, args);
+        cheeseRackChanged = true;
+    }
+
+    @Override
+    public void cdestroy(Widget w) {
+        super.cdestroy(w);
+        cheeseRackChanged = true;
+    }
+
+    /** An item in this window got new info (its contents, quality...). */
+    public void itemInfoChanged() {
+        cheeseRackChanged = true;
     }
 
     public int getNumberFreeCoord(Coord coord) throws InterruptedException
@@ -551,10 +564,13 @@ public class NInventory extends Inventory
         if(NUtils.getGameUI() == null)
             return;
         super.tick(dt);
-        if ((cheeseRackLearnIn -= dt) <= 0) {
-            cheeseRackLearnIn = 1.0;
-            if (ui != null && ui.core != null && nurgling.cheese.CheeseRackReader.isRackInventory(this))
-                nurgling.cheese.CheeseRackReader.learn(this, ui.core.cheeseRacks(), System.currentTimeMillis());
+        if (cheeseRackChanged && ui != null && ui.core != null) {
+            if (!nurgling.cheese.CheeseRackReader.isRackInventory(this)) {
+                cheeseRackChanged = false;
+            } else {
+                cheeseRackChanged = !nurgling.cheese.CheeseRackReader.learn(this, ui.core.cheeseRacks(),
+                        System.currentTimeMillis());
+            }
         }
         if((Boolean)NConfig.get(NConfig.Key.showInventoryNums)) {
             short[][] newInv = containerMatrix();
