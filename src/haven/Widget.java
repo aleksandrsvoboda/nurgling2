@@ -40,6 +40,10 @@ public class Widget {
     public Widget next, prev, child, lchild, parent;
     public int childseq;
     public boolean focustab = false, focusctl = false, hasfocus = false, visible = true;
+    /* nurgling: shown in a window of its own (the pop-out map), which draws it and
+     * feeds it input; its parent neither draws it nor routes pointer or focused
+     * key events to it. It still ticks as normal. */
+    public boolean detached = false;
     private boolean attached = false;
     public boolean canfocus = false, autofocus = false;
     public boolean canactivate = false, cancancel = false;
@@ -796,7 +800,7 @@ public class Widget {
 		
 	for(Widget wdg = child; wdg != null; wdg = next) {
 	    next = wdg.next;
-	    if(!wdg.visible)
+	    if(!wdg.visible || wdg.detached)
 		continue;
 	    try(CPUProfile.Current prof = CPUProfile.begin(wdg)) {
 		Coord cc = xlate(wdg.c, true);
@@ -1003,7 +1007,7 @@ public class Widget {
 
 	protected boolean propagation(Widget from) {
 	    for(Widget wdg = from.lchild; wdg != null; wdg = wdg.prev) {
-		if(!wdg.visible())
+		if(!wdg.visible() || wdg.detached)
 		    continue;
 		Coord cc = from.xlate(wdg.c, true);
 		if(c.isect(cc, wdg.sz)) {
@@ -1082,7 +1086,7 @@ public class Widget {
 
 	protected boolean propagation(Widget from) {
 	    for(Widget wdg = from.lchild; wdg != null; wdg = wdg.prev) {
-		if(!wdg.visible())
+		if(!wdg.visible() || wdg.detached)
 		    continue;
 		Coord cc = from.xlate(wdg.c, true);
 		derive(c.sub(cc)).dispatch(wdg);
@@ -1139,6 +1143,8 @@ public class Widget {
 	    boolean ret = false;
 	    boolean hovering = this.hovering;
 	    for(Widget wdg = from.lchild; wdg != null; wdg = wdg.prev) {
+		if(wdg.detached)
+		    continue;
 		Coord cc = from.xlate(wdg.c, true);
 		boolean inside = c.isect(cc, wdg.sz);
 		boolean ch = hovering && inside && wdg.visible();
@@ -1196,12 +1202,12 @@ public class Widget {
 
 	protected boolean propagation(Widget from) {
 	    if(from.focusctl) {
-		if(from.focused == null)
+		if((from.focused == null) || from.focused.detached)
 		    return(false);
 		return(dispatch(from.focused));
 	    } else {
 		for(Widget wdg = from.child; wdg != null; wdg = wdg.next) {
-		    if(wdg.visible()) {
+		    if(wdg.visible() && !wdg.detached) {
 			if(dispatch(wdg))
 			    return(true);
 		    }

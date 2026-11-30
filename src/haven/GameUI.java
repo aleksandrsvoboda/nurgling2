@@ -730,8 +730,9 @@ public class GameUI extends ConsoleHost implements Console.Directory, UI.Notice.
 	if(zerg != null)
 	    Utils.setprefc("wndc-zerg", zerg.c);
 	if(mapfile != null) {
-	    Utils.setprefc("wndc-map", mapfile.c);
-	    Utils.setprefc("wndsz-map", mapfile.csz());
+	    /* nurgling: its place in this window, also while it is popped out. */
+	    Utils.setprefc("wndc-map", mapfile.dockedc());
+	    Utils.setprefc("wndsz-map", mapfile.dockedcsz());
 	}
     }
 
@@ -1131,7 +1132,8 @@ public class GameUI extends ConsoleHost implements Console.Directory, UI.Notice.
 		{
 			mapViewReady = true;
 		}
-		if(!wdg.visible)
+		/* nurgling: a detached widget (the pop-out map) is drawn in its own window. */
+		if(!wdg.visible || wdg.detached)
 			continue;
 		Coord cc = xlate(wdg.c, true);
 		GOut g2 = g.reclip(cc, wdg.sz);

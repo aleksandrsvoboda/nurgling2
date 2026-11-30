@@ -173,6 +173,23 @@ public class Client implements Console.Directory {
 
 	protected void dispatch(UI ui) {
 	    cl.queue.dispatch(ui);
+	    /* nurgling: and the pop-out map window's input. */
+	    if(popout != null)
+		popout.dispatch(ui);
+	}
+
+	/* nurgling: made on first use, so headless and plain runs never open AWT for it. */
+	private nurgling.widgets.popout.MapPopout popout = null;
+	public nurgling.widgets.popout.MapPopout popout() {
+	    if(popout == null)
+		popout = new nurgling.widgets.popout.MapPopout();
+	    return(popout);
+	}
+
+	public void dispose() {
+	    super.dispose();
+	    if(popout != null)
+		popout.dispose();
 	}
 
 	protected boolean canpresent() {
@@ -185,6 +202,9 @@ public class Client implements Console.Directory {
 	}
 
 	protected boolean bgmode() {
+	    /* nurgling: working in the pop-out map is not being in the background. */
+	    if((popout != null) && popout.focused())
+		return(false);
 	    Windeye.Visibility v = wnd.visible();
 	    if(v == Windeye.Visibility.UNKNOWN)
 		return(!wnd.focused());

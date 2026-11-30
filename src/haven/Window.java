@@ -551,6 +551,11 @@ public class Window extends Widget {
 	doff = off;
     }
 
+    /* nurgling: whether the window is being dragged by its title. */
+    protected boolean dragging() {
+	return(dm != null);
+    }
+
     public Window posmem(String id) {
 	this.posmem = id;
 	return(this);

@@ -86,6 +86,10 @@ public class UI {
     public Environment env;
     public Receiver rcvr;
     public Coord mc = Coord.z, lcc = Coord.z;
+    /* nurgling: the detached widget (the pop-out map) the pointer is in, or null
+     * while it is in the main window. Then mc is that widget's local position plus
+     * its rootpos(), and the main window shows no tooltip, cursor or hover. */
+    public Widget pointerin = null;
     public Session sess;
     public boolean modshift, modctrl, modmeta, modsuper;
     public Object lasttip;
@@ -960,18 +964,21 @@ public class UI {
 
     public void mousedown(MouseEvent ev, Coord c, int button) {
 	setmods(ev);
+	pointerin = null;
 	lcc = mc = c;
 	dispatch(root, new Widget.MouseDownEvent(c, button));
     }
 	
     public void mouseup(MouseEvent ev, Coord c, int button) {
 	setmods(ev);
+	pointerin = null;
 	mc = c;
 	dispatch(root, new Widget.MouseUpEvent(c, button));
     }
 	
     public void mousemove(MouseEvent ev, Coord c) {
 	setmods(ev);
+	pointerin = null;
 	mc = c;
 	dispatch(root, new Widget.MouseMoveEvent(c));
     }
@@ -982,6 +989,7 @@ public class UI {
 	
     public void mousewheel(MouseEvent ev, Coord c, int ia, double sa) {
 	setmods(ev);
+	pointerin = null;
 	mc = c;
 	dispatch(root, new Widget.MouseWheelEvent(c, ia, sa));
     }
