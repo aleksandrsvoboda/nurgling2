@@ -3354,6 +3354,16 @@ public class VSpec {
         chest_state.put(NStyle.Container.FULL, 28);
     }
 
+    // Large chest, per Hurricane's observed values: 1/2 = empty, 17/18 = full. Bits 1 and 2 aren't
+    // contents, and the fill meshes (4, 8, 16) show one at a time rather than stacking like the
+    // wooden chest's, so 16 on its own is full.
+    public static HashMap<NStyle.Container, Integer> largechest_state = new HashMap<>();
+
+    static {
+        largechest_state.put(NStyle.Container.FREE, 3);
+        largechest_state.put(NStyle.Container.FULL, 16);
+    }
+
     public static HashMap<NStyle.Container, Integer> jotun_state = new HashMap<>();
 
     static {
