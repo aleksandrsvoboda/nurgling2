@@ -1064,7 +1064,7 @@ public class NGob
 
     /**
      * Check if container is visually empty using model attribute.
-     * Works for: chest, cupboard, barrel, dframe, cheeserack, jotunclam
+     * Works for: chest, largechest, cupboard, barrel, dframe, cheeserack, jotunclam
      * @return true if container is visually empty (FREE status)
      */
     public boolean isContainerEmpty()
@@ -1076,7 +1076,7 @@ public class NGob
 
     /**
      * Check if container is visually full using model attribute.
-     * Works for: chest, cupboard, barrel, dframe, cheeserack, jotunclam
+     * Works for: chest, largechest, cupboard, barrel, dframe, cheeserack, jotunclam
      * @return true if container is visually full (FULL status)
      */
     public boolean isContainerFull()

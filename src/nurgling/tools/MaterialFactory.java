@@ -137,6 +137,21 @@ public class MaterialFactory {
             case "gfx/terobjs/chest":
                     return getCachedChestMaterials(name, status);
 
+            case "gfx/terobjs/largechest": {
+                // The wood is an atlas, so the tint lives in recoloured copies of it; the metal is left alone.
+                String tex;
+                switch (status) {
+                    case FREE: tex = "alttex/largechest/free"; break;
+                    case FULL: tex = "alttex/largechest/full"; break;
+                    case NOTFREE: tex = "alttex/largechest/notfree"; break;
+                    default: return null;
+                }
+                // Materials 1-4 all draw from that one atlas; 5 is the crate-texture contents.
+                Map<Integer, Material> result = new HashMap<>();
+                for (int id = 1; id <= 4; id++)
+                    result.put(id, constructMaterial(getTexR(tex), mat));
+                return result;
+            }
             case "gfx/terobjs/map/jotunclam":
                 switch (status) {
                     case FREE: {
@@ -290,6 +305,17 @@ public class MaterialFactory {
                 {
                     return Status.NOTFREE;
                 }
+            }
+            case "gfx/terobjs/largechest":
+            {
+                int lid = VSpec.largechest_state.get(NStyle.Container.FREE);
+                int level = mask & ~lid;
+                if (level == 0)
+                    return Status.FREE;
+                else if (level == VSpec.largechest_state.get(NStyle.Container.FULL))
+                    return Status.FULL;
+                else
+                    return Status.NOTFREE;
             }
             case "gfx/terobjs/map/jotunclam":
             {
