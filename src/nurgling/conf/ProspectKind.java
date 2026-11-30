@@ -16,6 +16,8 @@ public enum ProspectKind {
     ORE("maptools.kind.ore"),
     GEM("maptools.kind.gem"),
     STONE("maptools.kind.stone"),
+    /** "Something glimmers in the vein.": unfound ore near a mined wall; carries no quality. */
+    GLIMMER("maptools.kind.glimmer"),
     OTHER("maptools.kind.other");
 
     public final String l10nKey;
@@ -31,6 +33,8 @@ public enum ProspectKind {
     public static ProspectKind of(String resourceType) {
         if(resourceType == null)
             return OTHER;
+        if(resourceType.equals(nurgling.tools.GlimmerWatch.TYPE))
+            return GLIMMER;
         /* Mined finds are tested first, and against name lists rather than the loose word
          * matching below: Sandstone would otherwise read as a Sand ground sample. Nothing a
          * Checker bot samples appears in those lists, so the samples are unaffected. */

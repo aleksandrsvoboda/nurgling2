@@ -35,11 +35,14 @@ public class LabeledMinimapMark {
     public final long timestamp;          // When it was created
     public final Color labelColor;        // Color for the label text
 
-    // Text furnace for rendering labels (like quest giver names)
-    private static final Text.Furnace labelFurnace = new PUtils.BlurFurn(
-        new Text.Foundry(Text.sans, 10, Color.WHITE).aa(true),
-        2, 1, new Color(60, 30, 30)
-    );
+    /* Text furnace for rendering labels (like quest giver names). In a holder so the class
+     * loads without fonts: haven.Text's class init needs a live client's NConfig. */
+    private static final class Fonts {
+        static final Text.Furnace label = new PUtils.BlurFurn(
+            new Text.Foundry(Text.sans, 10, Color.WHITE).aa(true),
+            2, 1, new Color(60, 30, 30)
+        );
+    }
 
     /* Shared caches. Marks are built on bot and loader threads and read on the
      * render thread, hence the concurrent maps. Nothing is evicted: there are only
@@ -245,6 +248,8 @@ public class LabeledMinimapMark {
      * same "q40" in the same colour costs one texture no matter how many marks use it.
      */
     public Text getLabelText() {
+        if(label.isEmpty())
+            return null;
         int rgb = labelColor.getRGB();
         return labelTex.computeIfAbsent(rgb + " " + label, k -> furnace(rgb).render(label));
     }
@@ -252,12 +257,12 @@ public class LabeledMinimapMark {
     /** A white label in the mark style, shared with the marks' own renders. Used by forage finds. */
     public static Text label(String text) {
         int rgb = Color.WHITE.getRGB();
-        return labelTex.computeIfAbsent(rgb + " " + text, k -> labelFurnace.render(text));
+        return labelTex.computeIfAbsent(rgb + " " + text, k -> Fonts.label.render(text));
     }
 
     private static Text.Furnace furnace(int rgb) {
         if(rgb == Color.WHITE.getRGB())
-            return labelFurnace;
+            return Fonts.label;
         return furnaces.computeIfAbsent(rgb, c -> new PUtils.BlurFurn(
             new Text.Foundry(Text.sans, 10, new Color(c)).aa(true),
             2, 1, new Color(60, 30, 30)));
