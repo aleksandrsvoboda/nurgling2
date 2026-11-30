@@ -29,6 +29,8 @@ NMiniMap extends MiniMap {
     /** The mine level badge at the top centre; drawn when {@link #levelSource} gives a status. */
     public final nurgling.minelevel.MineLevelBadge levelBadge = new nurgling.minelevel.MineLevelBadge();
     public java.util.function.Supplier<nurgling.minelevel.MineLevelTracker.Status> levelSource = null;
+    /** Another level drawn over this map; set on the big map only. */
+    public LevelOverlay levelOverlay = null;
     private final MinimapExploredAreaRenderer exploredRenderer = new MinimapExploredAreaRenderer();
 
     private String currentTerrainName = null;
@@ -301,6 +303,8 @@ NMiniMap extends MiniMap {
         try(nurgling.diagnostics.MovementTrace.Stage stage = nurgling.diagnostics.MovementTrace.stage(ui, "minimap-map")) {
             drawmap(g);
         }
+        if(levelOverlay != null)
+            levelOverlay.drawMap(g);
         
         // Draw tile highlight overlay
         drawTileHighlightOverlay(g);
@@ -325,6 +329,8 @@ NMiniMap extends MiniMap {
         // Show view box when zoomed in (scale >= 0.5)
         if(playerSegment && currentScale >= 0.5f && (Boolean)NConfig.get(NConfig.Key.showView)) {drawview(g);}
         drawmarkers(g);
+        if(levelOverlay != null)
+            levelOverlay.drawMarks(g);
         if(levelToolHost) {
             NGameUI lgui = getparent(NGameUI.class);
             if((lgui != null) && (lgui.levelPlanWindow != null))

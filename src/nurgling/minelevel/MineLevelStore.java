@@ -23,6 +23,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * certain happens (leaving to the surface, arriving from it, or the player setting it), and then
  * every grid of the group is known at once. Walking keeps the level, a minehole goes one down, a
  * ladder one up; a relation between two groups joins them.
+ *
+ * <p>It also keeps {@link Link}s, one per minehole, ladder or cave trip: "this grid is directly
+ * above that one". Every level shares one grid lattice, so a link lines up the map segments of the
+ * two levels exactly; see {@link LevelLinks}.
  */
 public class MineLevelStore {
     private static final ExecutorService WRITER = Executors.newSingleThreadExecutor(r -> {
@@ -30,6 +34,20 @@ public class MineLevelStore {
         t.setDaemon(true);
         return t;
     });
+
+    /**
+     * Grid {@code upper} is directly above grid {@code lower}, give or take a whole grid: the lower
+     * grid sits at the upper grid's place plus ({@code sx}, {@code sy}) grids (0 unless the trip
+     * crossed a grid border).
+     */
+    public static final class Link {
+        public final long upper, lower;
+        public final int sx, sy;
+        public Link(long upper, long lower, int sx, int sy) {
+            this.upper = upper; this.lower = lower; this.sx = sx; this.sy = sy;
+        }
+        List<Long> key() {return(Arrays.asList(upper, lower));}
+    }
 
     static final class Entry {
         final long group;
@@ -42,6 +60,8 @@ public class MineLevelStore {
     private final Random rnd = new Random();
     private final Map<Long, Entry> grids = new HashMap<>();
     private final Map<Long, Integer> bases = new HashMap<>();
+    /** (upper grid, lower grid) -> link. */
+    private final Map<List<Long>, Link> links = new HashMap<>();
     private volatile long revision = 0;
 
     private final Object saveLock = new Object();
@@ -52,6 +72,7 @@ public class MineLevelStore {
     private volatile MapFile segFile = null;
     private volatile long segRev = -1;
     private volatile long segAt = 0;
+    private volatile boolean segMissing = false;
     private final AtomicBoolean segBusy = new AtomicBoolean(false);
     private static final long SEG_RETRY_MS = 10000;
 
@@ -65,7 +86,7 @@ public class MineLevelStore {
         this.writer = writer;
         if(path != null) {
             synchronized(this) {
-                read(grids, bases);
+                read(grids, bases, links);
             }
         }
     }
@@ -160,19 +181,36 @@ public class MineLevelStore {
         changed();
     }
 
+    /** Record that {@code upper} is directly above {@code lower}; see {@link Link}. */
+    public synchronized void link(long upper, long lower, int sx, int sy) {
+        Link l = new Link(upper, lower, sx, sy);
+        Link old = links.put(l.key(), l);
+        if((old != null) && (old.sx == sx) && (old.sy == sy))
+            return;
+        if(old != null)
+            System.out.printf("[MineLevel] link %x over %x moved from (%d, %d) to (%d, %d)%n", upper, lower, old.sx, old.sy, sx, sy);
+        changed();
+    }
+
+    public synchronized List<Link> links() {
+        return(new ArrayList<>(links.values()));
+    }
+
     // -------------------- Map segments --------------------
 
     /**
      * The level of a map segment, from the known levels of the grids recorded in it; null when none
      * is known (yet). The lookup goes through the map file's grid index, which reads from disk, so
-     * it runs on the writer thread and this returns what the last run found.
+     * it runs on the writer thread and this returns what the last run found. It runs again when
+     * the levels change, or a little later when the map file did not have some grid yet.
      */
     public Integer segmentLevel(MapFile file, long seg) {
         Map<Long, Integer> cur = segLevels;
         Integer l = cur.get(seg);
         long rev = revision;
+        /* Grids the map file has not saved yet are looked up again a little later. */
         boolean stale = (segFile != file) || (segRev != rev) ||
-            ((l == null) && (System.currentTimeMillis() - segAt > SEG_RETRY_MS));
+            (segMissing && (System.currentTimeMillis() - segAt > SEG_RETRY_MS));
         if(stale && segBusy.compareAndSet(false, true)) {
             Map<Long, Integer> known = new HashMap<>();
             synchronized(this) {
@@ -185,14 +223,24 @@ public class MineLevelStore {
             writer.execute(() -> {
                 try {
                     Map<Long, Integer> res = new HashMap<>();
-                    for(Map.Entry<Long, Integer> g : known.entrySet()) {
-                        MapFile.GridInfo info = file.gridinfo.get(g.getKey());
-                        if(info != null)
-                            res.putIfAbsent(info.seg, g.getValue());
+                    boolean missing = false;
+                    /* gridinfo reads from disk on a miss, and only under the map file's lock. */
+                    file.lock.readLock().lock();
+                    try {
+                        for(Map.Entry<Long, Integer> g : known.entrySet()) {
+                            MapFile.GridInfo info = file.gridinfo.get(g.getKey());
+                            if(info != null)
+                                res.putIfAbsent(info.seg, g.getValue());
+                            else
+                                missing = true;
+                        }
+                    } finally {
+                        file.lock.readLock().unlock();
                     }
                     segLevels = res;
                     segFile = file;
                     segRev = rev;
+                    segMissing = missing;
                     segAt = System.currentTimeMillis();
                 } finally {
                     segBusy.set(false);
@@ -200,6 +248,61 @@ public class MineLevelStore {
             });
         }
         return((segFile == file) ? l : null);
+    }
+
+    private volatile LevelLinks linkView = null;
+    private volatile MapFile linkFile = null;
+    private volatile long linkRev = -1;
+    private volatile long linkAt = 0;
+    private volatile boolean linkMissing = false;
+    private final AtomicBoolean linkBusy = new AtomicBoolean(false);
+
+    /**
+     * How the map segments of the levels line up, from the recorded links; null until worked out.
+     * Like {@link #segmentLevel} it runs on the writer thread and returns the last result.
+     */
+    public LevelLinks levelLinks(MapFile file) {
+        long rev = revision;
+        boolean stale = (linkFile != file) || (linkRev != rev) ||
+            (linkMissing && (System.currentTimeMillis() - linkAt > SEG_RETRY_MS));
+        if(stale && linkBusy.compareAndSet(false, true)) {
+            List<LevelLinks.Edge> pending = new ArrayList<>();
+            synchronized(this) {
+                for(Link l : links.values()) {
+                    Integer low = level(l.lower);
+                    /* A grid that is not a recorded mine grid, above a mine, is the surface. */
+                    Integer up = !grids.containsKey(l.upper) ? Integer.valueOf(0) : level(l.upper);
+                    pending.add(new LevelLinks.Edge(l, up, low));
+                }
+            }
+            writer.execute(() -> {
+                try {
+                    boolean missing = false;
+                    List<LevelLinks.Edge> res = new ArrayList<>();
+                    file.lock.readLock().lock();
+                    try {
+                        for(LevelLinks.Edge e : pending) {
+                            MapFile.GridInfo up = file.gridinfo.get(e.link.upper);
+                            MapFile.GridInfo low = file.gridinfo.get(e.link.lower);
+                            if((up == null) || (low == null))
+                                missing = true;
+                            else
+                                res.add(e.placed(up.seg, up.sc, low.seg, low.sc));
+                        }
+                    } finally {
+                        file.lock.readLock().unlock();
+                    }
+                    linkView = new LevelLinks(res);
+                    linkFile = file;
+                    linkRev = rev;
+                    linkMissing = missing;
+                    linkAt = System.currentTimeMillis();
+                } finally {
+                    linkBusy.set(false);
+                }
+            });
+        }
+        return((linkFile == file) ? linkView : null);
     }
 
     // -------------------- Persistence --------------------
@@ -230,7 +333,8 @@ public class MineLevelStore {
         synchronized(saveLock) {
             Map<Long, Entry> dg = new HashMap<>();
             Map<Long, Integer> db = new HashMap<>();
-            read(dg, db);
+            Map<List<Long>, Link> dl = new HashMap<>();
+            read(dg, db, dl);
             String out;
             synchronized(this) {
                 boolean merged = false;
@@ -243,6 +347,10 @@ public class MineLevelStore {
                     if((base != null) && !bases.containsKey(group))
                         bases.put(group, base);
                     merged = true;
+                }
+                for(Map.Entry<List<Long>, Link> l : dl.entrySet()) {
+                    if(links.putIfAbsent(l.getKey(), l.getValue()) == null)
+                        merged = true;
                 }
                 if(merged)
                     revision++;
@@ -263,14 +371,18 @@ public class MineLevelStore {
         JSONObject jb = new JSONObject();
         for(Map.Entry<Long, Integer> b : bases.entrySet())
             jb.put(Long.toString(b.getKey()), b.getValue());
+        JSONArray jl = new JSONArray();
+        for(Link l : links.values())
+            jl.put(new JSONArray().put(l.upper).put(l.lower).put(l.sx).put(l.sy));
         JSONObject main = new JSONObject();
         main.put("version", 1);
         main.put("grids", jg);
         main.put("bases", jb);
+        main.put("links", jl);
         return(main.toString());
     }
 
-    private void read(Map<Long, Entry> grids, Map<Long, Integer> bases) {
+    private void read(Map<Long, Entry> grids, Map<Long, Integer> bases, Map<List<Long>, Link> links) {
         String content = NFileUtils.readWithBackupFallback(path);
         if((content == null) || content.isEmpty())
             return;
@@ -287,6 +399,14 @@ public class MineLevelStore {
             if(jb != null) {
                 for(String k : jb.keySet())
                     bases.put(Long.parseLong(k), jb.getInt(k));
+            }
+            JSONArray jl = main.optJSONArray("links");
+            if(jl != null) {
+                for(int i = 0; i < jl.length(); i++) {
+                    JSONArray a = jl.getJSONArray(i);
+                    Link l = new Link(a.getLong(0), a.getLong(1), a.getInt(2), a.getInt(3));
+                    links.put(l.key(), l);
+                }
             }
         } catch(JSONException | NumberFormatException e) {
             System.err.println("[MineLevel] could not read " + path + ": " + e.getMessage());

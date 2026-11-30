@@ -25,6 +25,8 @@ public class MineLevelTracker {
     private static final double ARRIVAL_S = 3.0;
     private static final double PORTAL_TILES = 2.0;
     private static final double JUMP_TILES = 3.0;
+    /** How far apart (tiles) the spots before and after a trip may be and still count as one place. */
+    private static final double LINK_SLACK_TILES = 3.0;
     /** How long after Travel is pressed the road-ball preview may take to start (the walk to the post, loading). */
     private static final double ROAD_WAIT_S = 20.0;
 
@@ -43,9 +45,12 @@ public class MineLevelTracker {
         final Boolean fromMine;
         /** The grid we landed on. */
         final MCache.Grid to;
+        /** Where the character stood in the grid it left and in the one it landed on, in tiles from the corner. */
+        final Coord2d fromAt, toAt;
         final double deadline;
-        Arrival(long from, Boolean fromMine, MCache.Grid to, double deadline) {
-            this.from = from; this.fromMine = fromMine; this.to = to; this.deadline = deadline;
+        Arrival(long from, Boolean fromMine, MCache.Grid to, Coord2d fromAt, Coord2d toAt, double deadline) {
+            this.from = from; this.fromMine = fromMine; this.to = to;
+            this.fromAt = fromAt; this.toAt = toAt; this.deadline = deadline;
         }
     }
 
@@ -55,6 +60,8 @@ public class MineLevelTracker {
     private boolean started = false;
     private long lastGrid;
     private Coord2d lastRc;
+    /** Where the character stood in lastGrid, in tiles from its corner. */
+    private Coord2d lastAt;
     private int lastReset;
     private Arrival arrival = null;
     /** Grid id -> whether it is a mine; only grids whose tiles have all loaded. */
@@ -124,13 +131,14 @@ public class MineLevelTracker {
             }
         }
 
+        Coord2d at = player.rc.div(MCache.tilesz).sub(Coord2d.of(grid.ul));
         if(!started) {
             started = true;
-            arrival = new Arrival(grid.id, null, grid, now + ARRIVAL_S);
+            arrival = new Arrival(grid.id, null, grid, null, at, now + ARRIVAL_S);
         } else if(grid.id != lastGrid) {
             boolean teleport = (reset != lastReset) || (player.rc.dist(lastRc) > JUMP_TILES * MCache.tilesz.x);
             if(teleport && !road) {
-                arrival = new Arrival(lastGrid, store.has(lastGrid) || Boolean.TRUE.equals(kinds.get(lastGrid)), grid, now + ARRIVAL_S);
+                arrival = new Arrival(lastGrid, store.has(lastGrid) || Boolean.TRUE.equals(kinds.get(lastGrid)), grid, lastAt, at, now + ARRIVAL_S);
             } else {
                 /* Walked, or travelled a road. A landing not worked out yet is settled with what we have, first. */
                 if(arrival != null)
@@ -141,6 +149,7 @@ public class MineLevelTracker {
         }
         lastGrid = grid.id;
         lastRc = player.rc;
+        lastAt = at;
         lastReset = reset;
 
         if(arrival != null)
@@ -174,7 +183,41 @@ public class MineLevelTracker {
                 store.begin(grid);
         } else {
             arrive(store, a.from, a.fromMine, grid, mine, portal);
+            link(store, a.from, a.fromAt, a.fromMine, grid, a.toAt, mine, portal);
         }
+    }
+
+    /**
+     * Which way a trip went: 1 down, -1 up, 0 not a trip between levels (a door, a hearth). Entering
+     * a mine from outside is always going down; a ladder stands where a minehole brought us down.
+     */
+    static int vertical(boolean fromMine, boolean toMine, Portal portal) {
+        if(toMine) {
+            if(!fromMine || (portal == Portal.LADDER))
+                return(1);
+            if(portal == Portal.MINEHOLE)
+                return(-1);
+            return(0);
+        }
+        if(fromMine && ((portal == Portal.MINEHOLE) || (portal == Portal.CAVE_SURFACE)))
+            return(-1);
+        return(0);
+    }
+
+    /** Record how the two levels of a trip line up, when the spots before and after it match. */
+    static void link(MineLevelStore store, long from, Coord2d fromAt, boolean fromMine, long to, Coord2d toAt, boolean toMine, Portal portal) {
+        int dir = vertical(fromMine, toMine, portal);
+        if((dir == 0) || (fromAt == null) || (toAt == null))
+            return;
+        long upper = (dir > 0) ? from : to, lower = (dir > 0) ? to : from;
+        Coord2d ua = (dir > 0) ? fromAt : toAt, la = (dir > 0) ? toAt : fromAt;
+        Coord s = LevelLinks.shift(ua.x, ua.y, la.x, la.y, MCache.cmaps.x, LINK_SLACK_TILES);
+        if(s == null) {
+            System.out.printf("[MineLevel] trip %x -> %x does not line up (%.1f, %.1f) vs (%.1f, %.1f); not linked%n",
+                              from, to, fromAt.x, fromAt.y, toAt.x, toAt.y);
+            return;
+        }
+        store.link(upper, lower, s.x, s.y);
     }
 
     /** What one teleport tells about the levels of the grids on its two sides. */
