@@ -856,7 +856,6 @@
     <copy todir="steam">
       <fileset dir="etc/steam" />
     </copy>
-    <copy todir="steam" file="etc/icon.png" />
   </target>
 
   <!-- Uploads steam/ with Loftar's tool. Steam must be running and logged in to the item's owner.
