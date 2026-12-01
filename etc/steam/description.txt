@@ -1,0 +1,10 @@
+[h2]Nurgling by imbecil[/h2]
+A custom Haven & Hearth client with bots, areas and automation, built on Katodiy's Nurgling 2 and Loftar's client.
+
+[h3]How it installs[/h3]
+This Workshop item is the Nurgling launcher. When you start Haven & Hearth from Steam and pick Nurgling, it downloads the client and its own Java into a "nurgling" folder inside the game's Steam folder, then keeps it up to date on every start. You log in with your Steam account as usual.
+
+Uninstalling Haven & Hearth removes the downloaded client with it. Your settings and areas stay in AppData.
+
+[h3]Source[/h3]
+[url=https://github.com/aleksandrsvoboda/nurgling2]github.com/aleksandrsvoboda/nurgling2[/url]
