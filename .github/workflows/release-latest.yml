@@ -120,6 +120,9 @@ jobs:
           }
           $note = "${{ github.event.inputs.release_message }}"
           if ($note -eq "") { $note = git log -1 --pretty=%s }
+          # A merged pull request reads as its title, in this note and in the ones carried over.
+          $note = & ./etc/release-note.ps1 -Note $note -Previous previous-manifest.json
+          "RELEASE_NOTE=$note" >> $env:GITHUB_ENV
           $prev = @()
           if (Test-Path previous-manifest.json) { $prev = @("--previous", "previous-manifest.json") }
           java -jar release/updater/core.jar publish release --version $env:VERSION --git-rev $env:GITHUB_SHA `
@@ -174,16 +177,12 @@ jobs:
           git add -A
           git update-index --chmod=+x nurgling.sh Nurgling.command
 
-          $message = "Release ${{ env.VERSION }}"
-          if ("${{ github.event.inputs.release_message }}" -ne "") {
-            $message = "$message - ${{ github.event.inputs.release_message }}"
-          } else {
-            $triggerMsg = "${{ github.event.head_commit.message }}" -replace "`n.*", ""
-            if ($triggerMsg.Length -gt 50) {
-              $triggerMsg = $triggerMsg.Substring(0, 50) + "..."
-            }
-            $message = "$message - $triggerMsg"
+          # The same note the updater shows; read from the environment, so quotes in it are safe.
+          $note = $env:RELEASE_NOTE
+          if ($note.Length -gt 50) {
+            $note = $note.Substring(0, 50) + "..."
           }
+          $message = "Release ${{ env.VERSION }} - $note"
 
           git commit -m $message
           git push origin ${{ env.RELEASE_BRANCH }}
