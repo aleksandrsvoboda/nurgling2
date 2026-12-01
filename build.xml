@@ -860,12 +860,15 @@
 
   <!-- Uploads steam/ with Loftar's tool. Steam must be running and logged in to the item's owner.
        The first upload creates the item and prints workshop-id=...: add that line to
-       etc/steam/workshop-client.properties so later uploads update it. -->
+       etc/steam/workshop-client.properties so later uploads update it.
+       In PowerShell quote the whole flag: ant steam-upload "-Dsteam.note=..." -->
   <property name="steam.note" value="" />
   <target name="steam-upload" depends="steam-release" description="Upload steam/ to the Steam Workshop (-Dsteam.note=changelog)">
     <fail message="Build the client first (ant): the upload tool is in build/hafen.jar">
       <condition><not><available file="build/hafen.jar" /></not></condition>
     </fail>
+    <!-- haven.PosixArgs crashes on an empty argument, so no note means no argument -->
+    <condition property="steam.note.given"><length string="${steam.note}" trim="true" when="greater" length="0" /></condition>
     <java classname="haven.SteamWorkshop" fork="true" failonerror="true">
       <env key="SteamAppID" value="3051280" />
       <classpath>
@@ -875,7 +878,7 @@
       </classpath>
       <arg value="upload" />
       <arg file="steam" />
-      <arg value="${steam.note}" />
+      <arg value="${steam.note}" if:set="steam.note.given" xmlns:if="ant:if" />
     </java>
   </target>
 
