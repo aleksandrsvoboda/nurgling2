@@ -72,8 +72,11 @@ public class LoginScreen extends Widget {
 	// Always show normal login form
 	login = mkcredbox();
 	adda(login, bgc.adds(0, 10), 0.5, 0.0).hide();
-	
-	// Add Steam login button if Steam is available
+	mksteambtn();
+    }
+
+    /* Called from the constructor, like mkcredbox(): NLoginScreen has Steam login in its own form. */
+    protected void mksteambtn() {
 	if("steam".equals(authmech.get())) {
 	    Button steambtn = adda(new Button(UI.scale(150), L10n.get("login.steam")), bgc.adds(0, -50), 0.5, 0.0);
 	    steambtn.action(() -> {

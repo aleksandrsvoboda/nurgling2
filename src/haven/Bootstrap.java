@@ -239,10 +239,8 @@ public class Bootstrap implements UI.Receiver, UI.Runner {
 	ui.setreceiver(this);
 	switch(authmech.get()) {
 		case "native":
-			ui.newwidgetp(1, ($1, $2) -> new NLoginScreen(confname), 0, new Object[] {Coord.z});
-			break;
 		case "steam":
-			ui.newwidgetp(1, ($1, $2) -> new LoginScreen(confname), 0, new Object[] {Coord.z});
+			ui.newwidgetp(1, ($1, $2) -> new NLoginScreen(confname), 0, new Object[] {Coord.z});
 			break;
 		default:
 			throw(new RuntimeException("Unknown authmech: " + authmech.get()));
