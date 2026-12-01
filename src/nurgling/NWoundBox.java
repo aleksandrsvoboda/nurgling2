@@ -4,6 +4,7 @@ import haven.*;
 import haven.WoundWnd.*;
 import haven.res.ui.tt.attrmod.*;
 import nurgling.i18n.L10n;
+import nurgling.tools.CarriedItems;
 import java.util.*;
 import java.awt.Color;
 import java.awt.Graphics2D;
@@ -45,6 +46,26 @@ public class NWoundBox extends WoundWnd.WoundBox {
     private static final Color SLOT_BORDER = new Color(0x35, 0x40, 0x3F);
     private static final Color NOTE_COL    = NStyle.border;
     private static final Color NAME_COL    = new Color(0xE8, 0xE8, 0xE8);
+    private static final Color HELD_COL    = new Color(0x7A, 0xC9, 0x8F);
+    private static final Color STORED_COL  = new Color(0x9F, 0xB0, 0xB1);
+    /** Alpha of a cure that is neither carried nor in storage. */
+    private static final float DIM_ALPHA   = 0.45f;
+
+    /* How often carried and stored counts are re-read. */
+    private static final double HELD_REFRESH = 0.5;
+    private static final double STORED_REFRESH = 10;
+
+    /* Village Storage Items count per cure display name, shared by all wound boxes; filled on a database thread. */
+    private static final Map<String, Integer> stored = new java.util.concurrent.ConcurrentHashMap<>();
+    private static volatile boolean storedQueryRunning = false;
+    private static double storedAge = STORED_REFRESH;
+
+    private double heldAge = HELD_REFRESH;
+    /* Counts the last render drew: cure resource -> carried, cure name -> stored. */
+    private Map<String, Integer> drawnHeld = Collections.emptyMap();
+    private Map<String, Integer> drawnStored = Collections.emptyMap();
+    /* Cures of the last render, for the count refresh. */
+    private List<Treat> drawnEntries = Collections.emptyList();
 
     /* Resolved item resources, shared across all wound boxes. */
     private static final Map<String, Resource.Saved> icores = new HashMap<>();
@@ -56,16 +77,20 @@ public class NWoundBox extends WoundWnd.WoundBox {
     private static class Hover {
 	final Area area;
 	final String name, note;
+	/** Resource to pick up on a click, or null when none is carried. */
+	final String take;
 
-	Hover(Area area, String name, String note) {
+	Hover(Area area, String name, String note, String take) {
 	    this.area = area;
 	    this.name = name;
 	    this.note = note;
+	    this.take = take;
 	}
     }
 
     /** A treatment with its resource resolved (or known-unresolvable). */
     private static class Treat {
+	String res;
 	BufferedImage icon;
 	String name;
 	String noteShort, noteLong;
@@ -73,6 +98,82 @@ public class NWoundBox extends WoundWnd.WoundBox {
 
     public NWoundBox(int id) {
 	super(id);
+    }
+
+    /**
+     * Re-render when the carried or stored count of a cure on this page changes. Clearing info
+     * makes WoundBox.tick() call renderinfo() again.
+     */
+    @Override
+    public void tick(double dt) {
+	heldAge += dt;
+	if(heldAge >= HELD_REFRESH) {
+	    heldAge = 0;
+	    refreshStored(HELD_REFRESH);
+	    if(!drawnEntries.isEmpty() && countsChanged())
+		this.info = null;
+	}
+	super.tick(dt);
+    }
+
+    private boolean countsChanged() {
+	Map<String, Integer> held = CarriedItems.byRes(ui.gui);
+	for(Treat e : drawnEntries) {
+	    if(e.res == null)
+		continue;
+	    if(!Objects.equals(held.getOrDefault(e.res, 0), drawnHeld.getOrDefault(e.res, 0)))
+		return(true);
+	    if(!Objects.equals(stored.getOrDefault(e.name, 0), drawnStored.getOrDefault(e.name, 0)))
+		return(true);
+	}
+	return(false);
+    }
+
+    private static boolean storageOn() {
+	return(Boolean.TRUE.equals(NConfig.get(NConfig.Key.ndbenable)) && NCore.databaseManager != null);
+    }
+
+    /** Ask the Storage Items index about every cure in the table, every few seconds while a wound is shown. */
+    private void refreshStored(double dt) {
+	synchronized(stored) {
+	    storedAge += dt;
+	    if(!storageOn() || storedQueryRunning || storedAge < STORED_REFRESH || drawnEntries.isEmpty())
+		return;
+	    storedAge = 0;
+	    storedQueryRunning = true;
+	}
+	Set<String> names = new HashSet<>();
+	for(Treat e : drawnEntries)
+	    if(e.res != null && e.name != null)
+		names.add(e.name);
+	nurgling.widgets.storage.VillageStorage village = nurgling.widgets.storage.VillageStorage.snapshot(ui.gui instanceof NGameUI ? (NGameUI)ui.gui : null);
+	NCore.databaseManager.submitTask(() -> {
+	    try {
+		stored.putAll(nurgling.widgets.storage.StorageCounts.count(names, village));
+	    } catch(java.sql.SQLException e) {
+		System.out.println("[NWoundBox] storage count query failed: " + e.getMessage());
+	    } finally {
+		storedQueryRunning = false;
+	    }
+	});
+    }
+
+    /** Click a carried cure to pick it up. */
+    @Override
+    public boolean mousedown(MouseDownEvent ev) {
+	if((ev.b == 1) && (ev.c.x < sb.c.x) && (ui.gui != null) && ui.gui.hand.isEmpty()) {
+	    Coord cc = ev.c.sub(marg()).add(0, sb.val);
+	    for(Hover h : hovers) {
+		if((h.take != null) && h.area.contains(cc)) {
+		    GItem item = CarriedItems.firstByRes(ui.gui, h.take);
+		    if(item != null) {
+			item.wdgmsg("take", Coord.z);
+			return(true);
+		    }
+		}
+	    }
+	}
+	return(super.mousedown(ev));
     }
 
     @Override
@@ -113,6 +214,7 @@ public class NWoundBox extends WoundWnd.WoundBox {
 
     private static Treat resolve(NWoundTreatments.Treatment tr) {
 	Treat e = new Treat();
+	e.res = tr.res;
 	if(tr.res != null) {
 	    Resource res = itemres(tr.res);
 	    if(res != null) {
@@ -220,11 +322,18 @@ public class NWoundBox extends WoundWnd.WoundBox {
 	// next tick with `info` left unset, so the guard in WoundBox.tick() re-runs us.
 	List<NWoundTreatments.Treatment> treats = NWoundTreatments.forWound(wnd.res.get().name);
 	List<Treat> entries = null;
+	Map<String, Integer> held = Collections.emptyMap(), storedNow = Collections.emptyMap();
+	boolean storage = storageOn();
 	Text.Line noneLine = null;
 	if(treats != null) {
 	    entries = new ArrayList<>(treats.size());
 	    for(NWoundTreatments.Treatment tr : treats)
 		entries.add(resolve(tr));
+	    held = CarriedItems.byRes(ui.gui);
+	    storedNow = new HashMap<>(stored);
+	    /* Carried cures first, then stored ones; the table's order otherwise. */
+	    final Map<String, Integer> fh = held, fs = storedNow;
+	    entries.sort(Comparator.comparingInt(e -> stockRank(e, fh, fs)));
 	    if(entries.isEmpty())
 		noneLine = effectFnd.render(L10n.get("char.wound.treat.none"), new Color(0x8F, 0xA3, 0xA4));
 	}
@@ -244,7 +353,8 @@ public class NWoundBox extends WoundWnd.WoundBox {
 
 	// Treatment strip layout
 	Text.Line capLine = null;
-	Text.Line[] tNames = null, tNotes = null;
+	Text.Line[] tNames = null, tNotes = null, tCounts = null;
+	boolean[] tDim = null;
 	boolean[] tInline = null;
 	int[] tRowY = null, tRowH = null;
 	int stripTop = 0, textX = SLOT_SZ.x + SLOT_GAP;
@@ -257,6 +367,21 @@ public class NWoundBox extends WoundWnd.WoundBox {
 		y = ty + noneLine.sz().y;
 	    } else {
 		int n = entries.size();
+		tCounts = new Text.Line[n];
+		tDim = new boolean[n];
+		int countW = 0;
+		for(int i = 0; i < n; i++) {
+		    Treat e = entries.get(i);
+		    if(e.res == null)
+			continue;
+		    int h = held.getOrDefault(e.res, 0), s = storedNow.getOrDefault(e.name, 0);
+		    tDim[i] = (h == 0) && (s == 0);
+		    tCounts[i] = countLine(h, s, storage);
+		    if(tCounts[i] != null)
+			countW = Math.max(countW, tCounts[i].sz().x);
+		}
+		if(countW > 0)
+		    textW -= countW + NOTE_GAP;
 		tNames = new Text.Line[n];
 		tNotes = new Text.Line[n];
 		tInline = new boolean[n];
@@ -326,6 +451,9 @@ public class NWoundBox extends WoundWnd.WoundBox {
 		for(int i = 0; i < entries.size(); i++) {
 		    Treat e = entries.get(i);
 		    int ry = tRowY[i], rh = tRowH[i];
+		    java.awt.Composite oc = g.getComposite();
+		    if(tDim[i])
+			g.setComposite(java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, DIM_ALPHA));
 		    drawSlot(g, 0, ry + ((rh - SLOT_SZ.y) / 2), e.icon);
 		    int lineH = tNames[i].sz().y;
 		    if(tInline[i]) {
@@ -338,13 +466,20 @@ public class NWoundBox extends WoundWnd.WoundBox {
 			g.drawImage(tNames[i].img, textX, ly, null);
 			g.drawImage(tNotes[i].img, textX, ly + lineH, null);
 		    }
-		    hv.add(new Hover(Area.sized(Coord.of(0, ry), Coord.of(width, rh)), e.name, e.noteLong));
+		    if(tCounts[i] != null)
+			g.drawImage(tCounts[i].img, width - tCounts[i].sz().x, ry + ((rh - tCounts[i].sz().y) / 2), null);
+		    g.setComposite(oc);
+		    String take = ((e.res != null) && (held.getOrDefault(e.res, 0) > 0)) ? e.res : null;
+		    hv.add(new Hover(Area.sized(Coord.of(0, ry), Coord.of(width, rh)), e.name, e.noteLong, take));
 		}
 	    }
 	}
 
 	g.dispose();
 	this.hovers = hv;
+	this.drawnEntries = (entries != null) ? entries : Collections.emptyList();
+	this.drawnHeld = held;
+	this.drawnStored = storedNow;
 	/* Arms the re-render guard in WoundBox.tick(). Must stay last: anything above may throw
 	 * Loading, and then we want to be called again. */
 	this.info = info;
@@ -365,16 +500,45 @@ public class NWoundBox extends WoundWnd.WoundBox {
     }
 
     private static Tex tiptex(Hover h) {
-	Text.Line nl = effectFnd.render(h.name, Color.WHITE);
-	if(h.note == null)
-	    return(new TexI(nl.img));
-	Text.Line ntl = effectFnd.render(h.note, NOTE_COL);
-	int w = Math.max(nl.sz().x, ntl.sz().x);
-	BufferedImage buf = TexI.mkbuf(Coord.of(w, nl.sz().y + ntl.sz().y));
+	List<Text.Line> lines = new ArrayList<>(3);
+	lines.add(effectFnd.render(h.name, Color.WHITE));
+	if(h.note != null)
+	    lines.add(effectFnd.render(h.note, NOTE_COL));
+	if(h.take != null)
+	    lines.add(effectFnd.render(L10n.get("char.wound.treat.click_take"), STORED_COL));
+	int w = 0, ht = 0;
+	for(Text.Line l : lines) {
+	    w = Math.max(w, l.sz().x);
+	    ht += l.sz().y;
+	}
+	BufferedImage buf = TexI.mkbuf(Coord.of(w, ht));
 	Graphics2D g = buf.createGraphics();
-	g.drawImage(nl.img, 0, 0, null);
-	g.drawImage(ntl.img, 0, nl.sz().y, null);
+	int y = 0;
+	for(Text.Line l : lines) {
+	    g.drawImage(l.img, 0, y, null);
+	    y += l.sz().y;
+	}
 	g.dispose();
 	return(new TexI(buf));
+    }
+
+    /** 0 carried, 1 only in storage, 2 neither; text-only rows (any food) count as carried. */
+    private static int stockRank(Treat e, Map<String, Integer> held, Map<String, Integer> stored) {
+	if(e.res == null || held.getOrDefault(e.res, 0) > 0)
+	    return(0);
+	return((stored.getOrDefault(e.name, 0) > 0) ? 1 : 2);
+    }
+
+    /** "×4 · 20 stored", or null when there is nothing to say. */
+    private static Text.Line countLine(int held, int stored, boolean storage) {
+	String h = (held > 0) ? L10n.get("char.wound.treat.held", held) : null;
+	String s = (storage && stored > 0) ? L10n.get("char.wound.treat.stored", stored) : null;
+	if(h == null && s == null)
+	    return(null);
+	if(s == null)
+	    return(effectFnd.render(h, HELD_COL));
+	if(h == null)
+	    return(effectFnd.render(s, STORED_COL));
+	return(effectFnd.render(h + " · " + s, HELD_COL));
     }
 }
