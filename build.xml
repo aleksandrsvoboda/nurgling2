@@ -800,7 +800,7 @@
     </fail>
   </target>
 
-  <target name="pre-release" depends="build-env, jar, extlib/jogl, extlib/jogl-macos, extlib/lwjgl-vk, res-jar">
+  <target name="pre-release" depends="build-env, jar, extlib/jogl, extlib/jogl-macos, extlib/lwjgl-vk, extlib/steamworks, res-jar">
     <copy todir="release/platform/macos">
       <fileset dir="lib/ext/jogl-macos" includes="*.jar" />
     </copy>
@@ -819,6 +819,10 @@
         <include name="*.jar" />
       </fileset>
       <fileset dir="lib/ext/lwjgl-vk">
+        <include name="*.jar" />
+      </fileset>
+      <!-- Steam login (haven.Steam): without these a Steam start says "Steam is not running" -->
+      <fileset dir="lib/ext/steamworks">
         <include name="*.jar" />
       </fileset>
     </copy>

@@ -12,6 +12,7 @@ import nurgling.widgets.cookbook.HintTextEntry;
 import java.awt.Color;
 import java.awt.Toolkit;
 import java.awt.event.KeyEvent;
+import java.io.IOException;
 import java.util.function.BiConsumer;
 
 /**
@@ -32,6 +33,9 @@ public class NLoginPanel extends Widget {
     private Section section;
     private NAccountList accounts;
     private ILabel userlbl, passlbl, caps, remhint, keyhint;
+    /** Steam login, on top of the form; null unless the game was started through Steam. */
+    private Button steam;
+    private ILabel steamhint;
     private Field user, pass;
     private IButton eye;
     private TokenLine tokline;
@@ -52,6 +56,10 @@ public class NLoginPanel extends Widget {
         setfocustab(true);
         err = add(new Banner(true));
         info = add(new Banner(false));
+        if ("steam".equals(LoginScreen.authmech.get())) {
+            steam = add(new Button(W, L10n.get("login.steam"), this::steam));
+            steamhint = add(new ILabel(L10n.get("login.steam_or"), NLoginTheme.hint));
+        }
         section = add(new Section());
         accounts = add(new NAccountList(W, new NAccountList.Listener() {
             public void select(Account a) {
@@ -202,6 +210,16 @@ public class NLoginPanel extends Widget {
         go(creds(nm, pw), remember.state());
     }
 
+    private void steam() {
+        if (busy)
+            return;
+        try {
+            go(new SteamCreds(), false);
+        } catch (IOException e) {
+            error(e.getMessage());
+        }
+    }
+
     private void go(AuthClient.Credentials creds, boolean savepw) {
         err.clear();
         submit.accept(creds, savepw);
@@ -288,6 +306,8 @@ public class NLoginPanel extends Widget {
             + (remember.sz.y + TIGHT) + (remhint.sz.y + GAP) + (obf.sz.y + GAP)
             + loginbtn.sz.y + (haslist ? (UI.scale(6) + keyhint.sz.y) : 0);
         int above = (err.visible ? (err.sz.y + GAP) : 0) + (info.visible ? (info.sz.y + GAP) : 0);
+        if (steam != null)
+            above += steam.sz.y + TIGHT + steamhint.sz.y + GAP;
         int listgap = GAP + UI.scale(4);
         if (haslist) {
             above += section.sz.y + UI.scale(4);
@@ -301,6 +321,10 @@ public class NLoginPanel extends Widget {
         int y = 0;
         y = stack(err, y, GAP);
         y = stack(info, y, GAP);
+        if (steam != null) {
+            y = stack(steam, y, TIGHT);
+            y = stack(steamhint, y, GAP);
+        }
         y = stack(section, y, UI.scale(4));
         if (haslist)
             y = stack(accounts, y, listgap);

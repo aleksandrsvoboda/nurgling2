@@ -130,6 +130,11 @@ public class NLoginScreen extends LoginScreen {
         return (new NLoginPanel(confname, this::submit));
     }
 
+    /* The Steam button is part of the form (NLoginPanel), not loose on the art. */
+    @Override
+    protected void mksteambtn() {
+    }
+
     private NLoginPanel panel() {
         return ((NLoginPanel) login);
     }
