@@ -839,29 +839,45 @@
     <copy todir="release/" file="etc/webhost.command" />
   </target>
 
-  <target name="steam-release" depends="build-env, jar, extlib/jogl, extlib/lwjgl-vk">
-    <copy todir="steam" failonerror="false" quiet="true">
-      <file name="lib/ext/builtin-res.jar" />
-      <file name="lib/ext/hafen-res.jar" />
-      <file name="etc/json-java.jar" />
-      <file name="etc/postgresql-42.7.5.jar"  />
-      <file name="etc/sqlite-jdbc-3.49.1.0.jar"  />
-      <file name="etc/icon.png" />
-    </copy>
+  <!-- Steam Workshop item "Nurgling by imbecil": just the updater (see etc/steam). It installs the
+       client next to the game and updates it from GitHub, so releases don't re-upload the item.
+       Needs a built nurgling-updater (ant dist in ../nurgling-updater, or -Dupdater.dist=...). -->
+  <property name="updater.dist" location="../nurgling-updater/dist" />
+  <target name="steam-release" description="Stage the Steam Workshop item in steam/">
+    <fail message="No updater build in ${updater.dist}: run 'ant dist' in nurgling-updater or pass -Dupdater.dist=DIR">
+      <condition><not><and>
+        <available file="${updater.dist}/nurgling-updater.jar" />
+        <available file="${updater.dist}/updater/core.jar" />
+      </and></not></condition>
+    </fail>
+    <delete dir="steam" />
+    <copy todir="steam/updater" file="${updater.dist}/updater/core.jar" />
+    <copy todir="steam" file="${updater.dist}/nurgling-updater.jar" />
     <copy todir="steam">
-      <fileset dir="lib/ext/jogl">
-        <include name="*.jar" />
-      </fileset>
-      <fileset dir="lib/ext/lwjgl">
-        <include name="*.jar" />
-      </fileset>
-      <fileset dir="lib/ext/lwjgl-vk">
-        <include name="*.jar" />
-      </fileset>
+      <fileset dir="etc/steam" />
     </copy>
-    <copy file="etc/workshop-client.properties" tofile="steam/workshop-client.properties" failonerror="false" quiet="true" />
-    <copy todir="steam/" file="build/nurgling-res.jar" />
-    <copy todir="steam/" file="build/hafen.jar" />
+    <copy todir="steam" file="etc/icon.png" />
+  </target>
+
+  <!-- Uploads steam/ with Loftar's tool. Steam must be running and logged in to the item's owner.
+       The first upload creates the item and prints workshop-id=...: add that line to
+       etc/steam/workshop-client.properties so later uploads update it. -->
+  <property name="steam.note" value="" />
+  <target name="steam-upload" depends="steam-release" description="Upload steam/ to the Steam Workshop (-Dsteam.note=changelog)">
+    <fail message="Build the client first (ant): the upload tool is in build/hafen.jar">
+      <condition><not><available file="build/hafen.jar" /></not></condition>
+    </fail>
+    <java classname="haven.SteamWorkshop" fork="true" failonerror="true">
+      <env key="SteamAppID" value="3051280" />
+      <classpath>
+        <pathelement location="build/hafen.jar" />
+        <fileset dir="lib/ext/steamworks" includes="*.jar" />
+        <fileset dir="lib/ext/jogl" includes="*.jar" />
+      </classpath>
+      <arg value="upload" />
+      <arg file="steam" />
+      <arg value="${steam.note}" />
+    </java>
   </target>
 
   <!-- major.minor; CI appends the build number and the updater's publish step writes ver and manifest.json -->
