@@ -78,6 +78,13 @@ public class NMakewindow extends Widget {
     private static final Map<String, Integer> storageCounts = new java.util.concurrent.ConcurrentHashMap<>();
     private volatile boolean storageQueryRunning = false;
     private double storageQueryAge = STORAGE_REFRESH;
+    private static final double CAN_MAKE_REFRESH = .5;
+    private double canMakeAge = CAN_MAKE_REFRESH;
+    /** "Can make N" beside the results, or null when no input can be counted. */
+    private Text canMakeText;
+    private String canMakeTip;
+    private Tex canMakeTipTex;
+    private Coord canMakeC = Coord.z;
 
     private static final OwnerContext.ClassResolver<NMakewindow> ctxr = new OwnerContext.ClassResolver<NMakewindow>()
             .add(Glob.class, wdg -> wdg.ui.sess.glob)
@@ -364,6 +371,11 @@ public class NMakewindow extends Widget {
             layoutDirty = true;
         }
         refreshStorageCounts(dt);
+        canMakeAge += dt;
+        if(canMakeAge >= CAN_MAKE_REFRESH) {
+            canMakeAge = 0;
+            updateCanMake();
+        }
         atlasRetry -= dt;
         if(atlasDirty && atlasRetry <= 0) {
             atlasRetry = .5;
@@ -460,14 +472,7 @@ public class NMakewindow extends Widget {
         nurgling.widgets.storage.VillageStorage storage = nurgling.widgets.storage.VillageStorage.snapshot(getparent(NGameUI.class));
         NCore.databaseManager.submitTask(() -> {
             try {
-                Set<Long> village = storage.village();
-                Map<String, Integer> counts = new HashMap<>();
-                for(String n : ask)
-                    counts.put(n, 0);
-                for(nurgling.db.dao.StorageItemDao.LocatedItem row : NCore.databaseManager.getStorageItemService().loadByExactNames(ask))
-                    if(nurgling.widgets.storage.VillageStorage.inVillage(row.gridId, village))
-                        counts.merge(row.name, 1, Integer::sum);
-                storageCounts.putAll(counts);
+                storageCounts.putAll(nurgling.widgets.storage.StorageCounts.count(ask, storage));
             } catch(java.sql.SQLException e) {
                 System.out.println("[NMakewindow] storage count query failed: " + e.getMessage());
             } finally {
@@ -476,12 +481,93 @@ public class NMakewindow extends Widget {
         });
     }
 
+    /**
+     * How many crafts what you carry covers and, with storage on, what you carry plus the village's
+     * Storage Items. The fewest crafts any counted input allows. Optional and ignored inputs don't
+     * limit it. An input the server reports as present but that isn't found as items (liquids,
+     * category inputs in Manual) is left out, and the line gets an asterisk.
+     */
+    private void updateCanMake() {
+        GameUI gui = getparent(GameUI.class);
+        Map<String, Integer> held = (gui != null) ? CarriedItems.byName(gui) : Collections.emptyMap();
+        boolean store = storageActive();
+        int inv = Integer.MAX_VALUE, all = Integer.MAX_VALUE;
+        boolean counted = false, skipped = false;
+        for(Spec s : inputs) {
+            if(s.count <= 0 || s.opt())
+                continue;
+            Set<String> names = inputNames(s);
+            if(names == null)
+                continue;
+            int have = 0, stored = 0;
+            for(String n : names) {
+                have += held.getOrDefault(n, 0);
+                if(store)
+                    stored += storageCounts.getOrDefault(n, 0);
+            }
+            if(have < s.count && s.using >= s.count) {
+                skipped = true;
+                continue;
+            }
+            counted = true;
+            inv = Math.min(inv, have / s.count);
+            all = Math.min(all, (have + stored) / s.count);
+        }
+        if(!counted) {
+            canMakeText = null;
+            return;
+        }
+        String line = (store && all > inv) ? L10n.get("craft.can_make_storage", inv, all) : L10n.get("craft.can_make", inv);
+        if(skipped)
+            line += "*";
+        if(canMakeText == null || !canMakeText.text.equals(line))
+            canMakeText = fnd2.render(line);
+        String tip = L10n.get(store ? "craft.can_make_tip_storage" : "craft.can_make_tip")
+                + (skipped ? "\n\n" + L10n.get("craft.can_make_skipped") : "");
+        if(!tip.equals(canMakeTip)) {
+            canMakeTip = tip;
+            canMakeTipTex = RichText.render(RichText.Parser.quote(tip), UI.scale(260)).tex();
+        }
+    }
+
+    /** The item names that count towards an input; null when the input is ignored. */
+    private Set<String> inputNames(Spec s) {
+        Set<String> ret = new HashSet<>();
+        if(s.ing != null) {
+            if(s.ing.isIgnored)
+                return null;
+            List<Ingredient> m = s.mix;
+            if(m != null) {
+                for(Ingredient ing : m)
+                    ret.add(ing.name);
+            } else if(s.ing.anyOf != null) {
+                addOptions(ret, s.ing.anyOf);
+            } else {
+                ret.add(s.ing.name);
+            }
+        } else if(s.name != null) {
+            if(s.categories || CraftCategories.has(s.name))
+                addOptions(ret, s.name);
+            ret.add(s.name);
+        }
+        ret.remove(null);
+        return ret;
+    }
+
+    private static void addOptions(Set<String> to, String category) {
+        ArrayList<JSONObject> options = CraftCategories.options(category);
+        if(options != null)
+            for(JSONObject obj : options)
+                to.add(obj.optString("name", null));
+    }
+
     /** Lay out the button row and, in Autocraft, the panel above it; then refit the window. */
     private void relayout() {
         layoutDirty = false;
         noTransfer.visible = autoMode;
         useStorage.visible = autoMode && storageEnabled();
         savePresetBtn.visible = autoMode;
+        craft_num.visible = autoMode;
         int panelY = outy + Inventory.sqsz.y + UI.scale(8);
         int panelH = savePresetBtn.sz.y + UI.scale(10);
         int rowY = panelY + (panelH - savePresetBtn.sz.y) / 2;
@@ -611,6 +697,7 @@ public class NMakewindow extends Widget {
         xoff = Math.max(inputW, resultW) + UI.scale(10);
 
         craft_num = add(new TextEntry(UI.scale(55), ""), Coord.z);
+        craft_num.settip(L10n.get("craft.target_num_tip"));
         craftBtn = add(new Button(UI.scale(85), L10n.get("craft.craft")), Coord.z);
         craftBtn.action(() -> craft()).setgkey(kb_make);
         craftAllBtn = add(new Button(UI.scale(85), L10n.get("craft.craft_all")), Coord.z);
@@ -914,6 +1001,11 @@ public class NMakewindow extends Widget {
                 }
             }
         }
+        Text cm = canMakeText;
+        if(cm != null) {
+            canMakeC = Coord.of(c.x + UI.scale(12), outy + (Inventory.sqsz.y - cm.sz().y) / 2);
+            g.image(cm.tex(), canMakeC);
+        }
         if(autoMode) {
             // The Autocraft panel sits between square 1 px rules, like the rest of nurgling
             g.chcolor(nurgling.widgets.cookbook.CookbookTheme.line);
@@ -999,6 +1091,9 @@ public class NMakewindow extends Widget {
             } catch(Loading l) {
             }
         }
+        Text cm = canMakeText;
+        if(cm != null && canMakeTipTex != null && mc.isect(canMakeC, cm.sz()))
+            return(canMakeTipTex);
         find: {
             c = new Coord(xoff, 0);
             boolean popt = false;
@@ -1194,7 +1289,8 @@ public class NMakewindow extends Widget {
             }
             catch (NumberFormatException e)
             {
-                gui.error("Incorrect target num");
+                gui.error(L10n.get("craft.target_num_bad"));
+                return;
             }
             Craft bot = new Craft(NMakewindow.this, num);
             bot.useStorage = storageActive();
