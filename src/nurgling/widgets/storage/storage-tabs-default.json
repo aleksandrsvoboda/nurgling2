@@ -460,6 +460,83 @@
      ]
     }
    ]
+  },
+  {
+   "id": "preset-tools",
+   "icon": "Pickaxe",
+   "autoFill": "tools",
+   "pinned": true,
+   "preset": "tools@1",
+   "sections": [
+    {
+     "title": "@storage.sec.tools_mining",
+     "slots": [
+      {
+       "name": "Pickaxe"
+      },
+      {
+       "name": "Metal Axe"
+      },
+      {
+       "name": "Stone Axe"
+      },
+      {
+       "name": "Tinker's Throwing Axe"
+      },
+      {
+       "name": "Butcher's Cleaver"
+      }
+     ]
+    },
+    {
+     "title": "@storage.sec.tools_sharp",
+     "slots": [
+      {
+       "name": "Bronze Sword"
+      },
+      {
+       "name": "Hirdsman's Sword"
+      },
+      {
+       "name": "Woodsman's Axe"
+      },
+      {
+       "name": "Obsidian Dagger"
+      },
+      {
+       "name": "Flint Knife"
+      },
+      {
+       "name": "Ceramic Knife"
+      }
+     ]
+    },
+    {
+     "title": "@storage.sec.tools_crafting",
+     "slots": [
+      {
+       "name": "Smithy's Hammer"
+      },
+      {
+       "name": "Glass Blowing Rod"
+      },
+      {
+       "name": "Frying Pan"
+      }
+     ]
+    },
+    {
+     "title": "@storage.sec.tools_bows",
+     "slots": [
+      {
+       "name": "Hunter's Bow"
+      },
+      {
+       "name": "Ranger's Bow"
+      }
+     ]
+    }
+   ]
   }
  ]
 }

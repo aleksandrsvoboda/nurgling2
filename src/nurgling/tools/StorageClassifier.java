@@ -27,6 +27,7 @@ public final class StorageClassifier {
         HIDES("hides", "Bear Hide"),
         DAIRY("dairy", "Chicken Egg"),
         KITCHEN("kitchen", "Flour"),
+        TOOLS("tools", "Pickaxe"),
         OTHER("other", "Branch");
 
         public final String id;
@@ -49,6 +50,15 @@ public final class StorageClassifier {
             return null;
         }
     }
+
+    /**
+     * Tools by name: the wiki's Mining, Sharp and Crafting Tools (only the ones that are items, not
+     * stations like the Loom) and the bows.
+     */
+    private static final Set<String> TOOLS = Set.of("pickaxe", "metal axe", "stone axe", "tinker's throwing axe",
+            "butcher's cleaver", "bronze sword", "hirdsman's sword", "woodsman's axe", "obsidian dagger",
+            "flint knife", "ceramic knife", "smithy's hammer", "glass blowing rod", "frying pan",
+            "hunter's bow", "ranger's bow");
 
     /** Animals whose meat comes from the pen, by their meat-* icon layer. */
     private static final Set<String> FARM_ANIMALS = Set.of("cow", "pig", "sheep", "goat", "horse", "teimdeer", "chicken");
@@ -102,6 +112,8 @@ public final class StorageClassifier {
     }
 
     private static Category compute(String name, String key) {
+        if (TOOLS.contains(key))
+            return Category.TOOLS;
         List<String> res = resources(ItemIcons.descriptor(null, name, false));
 
         // Meat: the first icon layer says what was done to it, the second which animal.
