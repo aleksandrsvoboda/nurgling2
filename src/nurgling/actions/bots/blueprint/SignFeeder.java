@@ -58,6 +58,8 @@ final class SignFeeder
 
     private final NGameUI gui;
     private final MaterialFetcher fetcher;
+    /** What the last construction window read asked for in total (in the sign + still needed). */
+    private Map<String, Integer> lastRequired = new LinkedHashMap<>();
 
     SignFeeder(NGameUI gui, MaterialFetcher fetcher)
     {
@@ -109,6 +111,7 @@ final class SignFeeder
                     if (MaterialFetcher.countInInventory(gui, e.getKey()) > 0) carrying = true;
                 }
             }
+            lastRequired = new LinkedHashMap<>(required);
             if (recipeKey != null)
                 BuildRecipes.rememberFromWindow(recipeKey, required);
 
@@ -175,6 +178,12 @@ final class SignFeeder
             }
         });
         return GhostConstruction.realGobAt(gui, pos);
+    }
+
+    /** The totals the last construction window asked for; empty before any was read. */
+    Map<String, Integer> lastRequired()
+    {
+        return lastRequired;
     }
 
     void closeConstructionWindow()

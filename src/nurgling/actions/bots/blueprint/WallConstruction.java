@@ -51,6 +51,9 @@ final class WallConstruction
     private final PlanningLayerManager plan;
     private final GhostConstruction buildings;
     private final SignFeeder feeder;
+    private final MaterialFetcher fetcher;
+    /** Totals read from construction windows, per step, for kinds whose costs the wiki doesn't give. */
+    private final Map<String, Map<String, Integer>> learned = new HashMap<>();
     /** Stop at the first run or first post that can't be built (the builder window's option). */
     private final boolean stopOnProblem;
     private boolean stopped = false;
@@ -62,6 +65,7 @@ final class WallConstruction
         this.plan = plan;
         this.buildings = buildings;
         this.feeder = new SignFeeder(gui, fetcher);
+        this.fetcher = fetcher;
         this.stopOnProblem = stopOnProblem;
     }
 
@@ -126,10 +130,21 @@ final class WallConstruction
                     continue;
                 }
                 gui.msg(L10n.get("wall.progress.first", kind.name));
-                buildings.build(seed);
+                // A wall sign with nothing in it vanishes once the player walks off: bring the
+                // materials first, so the first Build puts something in it.
+                Map<String, Integer> need = BuildRecipes.readFromWindow(kind.post);
+                String short_ = stockUp((need != null) ? need : kind.firstPostCost, seed.ghost);
+                if (short_ != null)
+                    seed.skip(short_);
+                else
+                    buildings.build(seed);
                 if (seed.status == GhostJob.Status.BUILT || seed.status == GhostJob.Status.ALREADY_BUILT)
                 {
                     finished.accept(seed);
+                } else if (short_ == null && need == null && BuildRecipes.readFromWindow(kind.post) != null)
+                {
+                    // Costs unknown before: now read from the window, so the next try brings them.
+                    seed.status = GhostJob.Status.PENDING;
                 } else
                 {
                     skipped.add(step.component.key());
@@ -330,6 +345,12 @@ final class WallConstruction
         if (blocker != null)
             return L10n.get("bbuilder.reason.blocked", NBasePlannerWidget.shortName(blocker.ngob.name));
 
+        String stepKey = run.key() + (buildGate ? "#gate" : "");
+        String short_ = stockUp(needFor(kind, run, gate, buildGate, stepKey), anchor);
+        if (short_ != null) return short_;
+        post = GhostConstruction.realGobAt(gui, WallTopology.centre(step.from));
+        if (post == null) return L10n.get("wall.reason.no_post");
+
         PathFinder pf = new PathFinder(post);
         pf.isHardMode = true;
         if (!pf.run(gui).IsSuccess())
@@ -352,7 +373,51 @@ final class WallConstruction
         signs = waitSigns(kind, fromC, toC);
         if (signs.isEmpty())
             return null;    // nothing to feed: the server built it outright, or the next pass sees why not
-        return feedAll(kind, signs, anchor, anchorAt);
+        String why = feedAll(kind, signs, anchor, anchorAt);
+        if (feeder.lastRequired() != null && !feeder.lastRequired().isEmpty())
+            learned.put(stepKey, new LinkedHashMap<>(feeder.lastRequired()));
+        return why;
+    }
+
+    /** What one step takes: read from its window before, else the wiki's costs; null when unknown. */
+    private Map<String, Integer> needFor(Kind kind, WallTopology.Run run, boolean gate, boolean buildGate, String stepKey)
+    {
+        Map<String, Integer> seen = learned.get(stepKey);
+        if (seen != null) return seen;
+        if (buildGate) return kind.costOf(run.gatePiece);
+        if (kind.postCost == null) return null;
+        if (gate) return kind.postCost;
+        Map<String, Integer> out = new LinkedHashMap<>(kind.postCost);
+        kind.segCost.forEach((k, v) -> out.merge(k, v * (run.len - 1), Integer::sum));
+        return out;
+    }
+
+    /**
+     * Brings what a step takes (as much as fits) before its sign is placed: a wall sign that has
+     * nothing in it disappears as soon as the player walks off for materials. Null when something
+     * is carried (or the cost is unknown, so the window will say), else why not.
+     */
+    private String stockUp(Map<String, Integer> need, PlanningGhost back) throws InterruptedException
+    {
+        if (need == null || need.isEmpty()) return null;
+        Map<String, Integer> want = new LinkedHashMap<>();
+        for (Map.Entry<String, Integer> e : need.entrySet())
+        {
+            int miss = e.getValue() - MaterialFetcher.countInInventory(gui, e.getKey());
+            if (miss > 0) want.put(e.getKey(), miss);
+        }
+        if (!want.isEmpty())
+        {
+            List<String> empty = fetcher.fetch(gui, want);
+            System.out.println("[WallBuilder] stocked up for " + need + (empty.isEmpty() ? "" : ", none found: " + empty));
+            if (!buildings.goTo(back))
+                return L10n.get("bbuilder.reason.unreachable_after");
+        }
+        for (String m : need.keySet())
+            if (MaterialFetcher.countInInventory(gui, m) > 0) return null;
+        return gui.getInventory().getFreeSpace() == 0
+                ? L10n.get("bbuilder.reason.inventory_full")
+                : L10n.get("bbuilder.reason.no_material", String.join(", ", need.keySet()));
     }
 
     /** A planner ghost of the run, to find its signs again after the map origin moves. */

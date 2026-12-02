@@ -139,6 +139,13 @@ public final class BuildRecipes
         return out;
     }
 
+    /** The totals a construction window for {@code gobRes} asked for this session, or null. */
+    static Map<String, Integer> readFromWindow(String gobRes)
+    {
+        Recipe r = seen.get(gobRes);
+        return (r == null) ? null : r.counts;
+    }
+
     /** Remember the exact recipe read from a construction window (required = in sign + still needed). */
     public static void rememberFromWindow(String gobRes, Map<String, Integer> required)
     {
