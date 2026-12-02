@@ -21,9 +21,13 @@ import java.util.concurrent.ConcurrentHashMap;
 public class ChunkNavWindow extends Window {
     private static final String SZPREF = "wndsz-chunknav";
     private static final int PAD = UI.scale(6);
-    private static final int RAIL_W = UI.scale(176), INSP_W = UI.scale(250), STATUS_H = UI.scale(24);
+    private static final int RAIL_W = UI.scale(184), INSP_W = UI.scale(250), STATUS_H = UI.scale(24), TAB_H = UI.scale(24);
 
     private final ChunkNavMapView map;
+    private final SchematicView schematic;
+    private final PlacesGraph graph;
+    private final FlatButton tabMap, tabGraph;
+    private boolean graphView = false, schematicView = false;
     private final ChunkNavRail rail;
     private final ChunkInspector insp;
     private final StatusStrip status;
@@ -44,6 +48,10 @@ public class ChunkNavWindow extends Window {
     public ChunkNavWindow(MapFile file) {
         super(clamp(Utils.getprefc(SZPREF, UI.scale(1100, 680))), ChunkNavText.get("chunknav.title"));
         map = add(new ChunkNavMapView(this, file), Coord.z);
+        schematic = add(new SchematicView(this), Coord.z);
+        graph = add(new PlacesGraph(this), Coord.z);
+        tabMap = add(new FlatButton(UI.scale(110, 22), ChunkNavText.get("chunknav.tab.map"), () -> !graphView, () -> setGraphView(false)), Coord.z);
+        tabGraph = add(new FlatButton(UI.scale(110, 22), ChunkNavText.get("chunknav.tab.graph"), () -> graphView, () -> setGraphView(true)), Coord.z);
         rail = add(new ChunkNavRail(this, Coord.of(RAIL_W, UI.scale(100))), Coord.z);
         insp = add(new ChunkInspector(this, Coord.of(INSP_W, UI.scale(400))), Coord.z);
         status = add(new StatusStrip(), Coord.z);
@@ -96,8 +104,14 @@ public class ChunkNavWindow extends Window {
         insp.move(Coord.of(cs.x - INSP_W, 0));
         insp.resize(Coord.of(INSP_W, cs.y));
         int mx = RAIL_W + PAD, mw = cs.x - RAIL_W - INSP_W - PAD * 2;
-        map.move(Coord.of(mx, 0));
-        map.resize(Coord.of(mw, cs.y - STATUS_H - UI.scale(2)));
+        tabMap.move(Coord.of(mx, 0));
+        tabGraph.move(Coord.of(mx + tabMap.sz.x + UI.scale(3), 0));
+        Coord vsz = Coord.of(mw, cs.y - STATUS_H - TAB_H - UI.scale(4));
+        for (Widget v : new Widget[] {map, schematic, graph}) {
+            v.move(Coord.of(mx, TAB_H + UI.scale(2)));
+            v.resize(vsz);
+        }
+        showViews();
         status.move(Coord.of(mx, cs.y - STATUS_H));
         status.resize(Coord.of(mw, STATUS_H));
     }
@@ -132,11 +146,55 @@ public class ChunkNavWindow extends Window {
         }
     }
 
-    /** Select a chunk and show it on the map. */
+    /** Select a chunk and show it: on the map, or in the schematic when the map file doesn't have it. */
     void reveal(long gridId) {
         select(gridId);
         ChunkNavModel m = model;
-        if (m != null && m.at(gridId) != null) map.show(gridId);
+        if (m == null || !m.byId.containsKey(gridId)) return;
+        graphView = false;
+        schematicView = m.at(gridId) == null;
+        if (schematicView) schematic.show(gridId);
+        else map.show(gridId);
+        showViews();
+    }
+
+    /** Open a place: the map framed on it, or the schematic for chunks not on the map. */
+    void showPlace(ChunkNavModel.Place p) {
+        graphView = false;
+        schematicView = p.kind == ChunkNavModel.Kind.UNPLACED;
+        if (!schematicView) map.fit(p);
+        showViews();
+    }
+
+    /** The place on screen now (the one the map shows, under the graph too). */
+    ChunkNavModel.Place shownPlace() {
+        ChunkNavModel m = model;
+        if (m == null) return null;
+        if (schematicView) {
+            for (ChunkNavModel.Place p : m.places)
+                if (p.kind == ChunkNavModel.Kind.UNPLACED) return p;
+            return null;
+        }
+        MiniMap.Location loc = map.dloc;
+        return loc == null ? null : m.placeOfSeg(loc.seg.id);
+    }
+
+    /** The place you are standing in, when your chunk is recorded. */
+    ChunkNavModel.Place playerPlace() {
+        ChunkNavModel m = model;
+        ChunkNavData c = m == null ? null : m.byId.get(playerChunk);
+        return c == null ? null : m.placeOf(c);
+    }
+
+    private void setGraphView(boolean on) {
+        graphView = on;
+        showViews();
+    }
+
+    private void showViews() {
+        graph.show(graphView);
+        schematic.show(!graphView && schematicView);
+        map.show(!graphView && !schematicView);
     }
 
     /** Go through a linked portal: show the chunk it leads to. */
@@ -258,7 +316,7 @@ public class ChunkNavWindow extends Window {
         if (here != null && m.bySeg.containsKey(here.seg.id)) return;
         for (ChunkNavModel.Place p : m.places) {
             if (p.kind != ChunkNavModel.Kind.UNPLACED && !p.chunks.isEmpty()) {
-                map.show(p.chunks.get(0).gridId);
+                showPlace(p);
                 return;
             }
         }
@@ -273,7 +331,11 @@ public class ChunkNavWindow extends Window {
             int b = STATUS_H - UI.scale(4);
             add(new FlatButton(Coord.of(b, b), "−", () -> false, () -> map.zoom(1)), Coord.z).settip(ChunkNavText.get("chunknav.zoom_out"));
             add(new FlatButton(Coord.of(b, b), "+", () -> false, () -> map.zoom(-1)), Coord.z).settip(ChunkNavText.get("chunknav.zoom_in"));
-            add(new FlatButton(Coord.of(UI.scale(64), b), ChunkNavText.get("chunknav.me"), () -> false, map::centreOnMe), Coord.z)
+            add(new FlatButton(Coord.of(UI.scale(64), b), ChunkNavText.get("chunknav.me"), () -> false, () -> {
+                graphView = schematicView = false;
+                showViews();
+                map.centreOnMe();
+            }), Coord.z)
                     .settip(ChunkNavText.get("chunknav.me_tip"));
         }
 
@@ -316,8 +378,8 @@ public class ChunkNavWindow extends Window {
             Tex t = ChunkNavText.tex(ChunkNavText.small, s, col);
             g.image(t, Coord.of(x, (sz.y - t.sz().y) / 2));
             MiniMap.Location loc = map.dloc;
-            if (loc != null) {
-                ChunkNavModel.Place p = m == null ? null : m.placeOfSeg(loc.seg.id);
+            if (loc != null || schematicView) {
+                ChunkNavModel.Place p = shownPlace();
                 String where = p == null ? ChunkNavText.get("chunknav.place.none") : p.name;
                 Tex w = ChunkNavText.tex(ChunkNavText.small, where, UITheme.TEXT);
                 int right = sz.x;

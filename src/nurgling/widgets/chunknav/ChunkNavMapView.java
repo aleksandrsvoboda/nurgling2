@@ -19,7 +19,9 @@ final class ChunkNavMapView extends MiniMap {
     private final ChunkNavWindow wnd;
     private final ChunkPaint paint = new ChunkPaint();
     ChunkPaint.Lens lens = ChunkPaint.Lens.WALK;
-    boolean showPortals = true, showCross = true, showBorders = true;
+    boolean showPortals = true, showCross = true, showBorders = true, showAreas = true;
+    private ChunkPortal lastPortalClick;
+    private double lastPortalClickAt;
     private Coord hover = null;
 
     ChunkNavMapView(ChunkNavWindow wnd, MapFile file) {
@@ -85,7 +87,7 @@ final class ChunkNavMapView extends MiniMap {
     }
 
     private ChunkPortal portalAt(ChunkNavData chunk, Coord sc, Coord c) {
-        if (!showPortals) return null;
+        if (!showPortals || tilepx() * CHUNK_SIZE < UI.scale(20)) return null;
         int r = portalRadius() + UI.scale(2);
         for (ChunkPortal p : chunk.portals) {
             if (p.localCoord == null) continue;
@@ -122,10 +124,46 @@ final class ChunkNavMapView extends MiniMap {
 
     /* ---- input ---- */
 
+    /** Frame a place: centre on its chunks and pick the zoom that fits them. */
+    void fit(ChunkNavModel.Place p) {
+        ChunkNavModel m = wnd.model();
+        if (m == null || p.chunks.isEmpty()) return;
+        int minx = Integer.MAX_VALUE, miny = Integer.MAX_VALUE, maxx = Integer.MIN_VALUE, maxy = Integer.MIN_VALUE;
+        for (ChunkNavData c : p.chunks) {
+            MapFile.GridInfo info = m.at(c.gridId);
+            if (info == null) continue;
+            minx = Math.min(minx, info.sc.x); miny = Math.min(miny, info.sc.y);
+            maxx = Math.max(maxx, info.sc.x); maxy = Math.max(maxy, info.sc.y);
+        }
+        if (minx == Integer.MAX_VALUE) return;
+        Coord span = Coord.of(maxx - minx + 1, maxy - miny + 1).mul(cmaps);
+        double scale = 0.9 * Math.min((double) sz.x / span.x, (double) sz.y / span.y);
+        if (scale >= 1) {
+            zoomlevel = 0;
+            maglevel = 1;
+            while (maglevel < 8 && maglevel * 2 <= scale) maglevel <<= 1;
+        } else {
+            maglevel = 1;
+            zoomlevel = Math.min(6, (int) Math.ceil(Math.log(1 / scale) / Math.log(2)));
+        }
+        Coord mid = Coord.of(minx + maxx + 1, miny + maxy + 1).mul(cmaps).div(2);
+        center(new SpecLocator(p.seg, mid));
+    }
+
     @Override
     public boolean clickloc(Location loc, int button, boolean press) {
         if (button != 1 || press) return false;
         Hit h = hitAt(xlate(loc));
+        if (h != null && h.portal != null) {
+            double now = Utils.rtime();
+            if (h.portal == lastPortalClick && now - lastPortalClickAt < 0.45) {
+                lastPortalClick = null;
+                wnd.follow(h.portal);
+                return true;
+            }
+            lastPortalClick = h.portal;
+            lastPortalClickAt = now;
+        }
         wnd.select(h == null || h.chunk == null ? -1 : h.chunk.gridId);
         return true;
     }
@@ -144,7 +182,72 @@ final class ChunkNavMapView extends MiniMap {
         if (h.portal != null) return ChunkNavText.portalTip(wnd.model(), h.portal);
         String tip = ChunkNavText.tileTip(wnd.model(), h.chunk, h.tile.x, h.tile.y);
         String border = borderTip(h);
-        return border == null ? tip : border + "\n" + tip;
+        if (border != null) tip = border + "\n" + tip;
+        String area = areaTip(h);
+        return area == null ? tip : area + "\n" + tip;
+    }
+
+    /** The areas the hovered tile is in, and whether the planner can get to them. */
+    private String areaTip(Hit h) {
+        if (!showAreas) return null;
+        ChunkNavModel m = wnd.model();
+        StringBuilder sb = new StringBuilder();
+        for (nurgling.areas.NArea a : areas()) {
+            haven.Area piece = nurgling.navigation.ChunkNavPlanner.pieces(a).get(h.chunk.gridId);
+            if (piece == null || !piece.contains(h.tile)) continue;
+            if (sb.length() > 0) sb.append("\n");
+            sb.append(ChunkNavText.get(reachable(m, a) ? "chunknav.area.reachable" : "chunknav.area.unreachable", a.name));
+        }
+        return sb.length() == 0 ? null : sb.toString();
+    }
+
+    private List<nurgling.areas.NArea> areas() {
+        if (ui == null || ui.sess == null) return Collections.emptyList();
+        List<nurgling.areas.NArea> res = new ArrayList<>();
+        for (nurgling.areas.NArea a : ui.sess.glob.map.areas.values())
+            if (!a.hide) res.add(a);
+        return res;
+    }
+
+    /** An area counts as reachable when the planner can reach a chunk it lies in. */
+    private static boolean reachable(ChunkNavModel m, nurgling.areas.NArea a) {
+        if (m.hops == null) return true;
+        for (Long g : nurgling.navigation.ChunkNavPlanner.pieces(a).keySet())
+            if (m.hops.containsKey(g)) return true;
+        return false;
+    }
+
+    private void drawAreas(GOut g, ChunkNavModel m) {
+        double t = tilepx();
+        for (nurgling.areas.NArea a : areas()) {
+            Map<Long, haven.Area> pieces = nurgling.navigation.ChunkNavPlanner.pieces(a);
+            boolean ok = reachable(m, a);
+            Color edge = ok ? UITheme.ACCENT : ChunkPaint.SEAM;
+            Coord label = null;
+            for (Map.Entry<Long, haven.Area> e : pieces.entrySet()) {
+                MapFile.GridInfo info = m.at(e.getKey());
+                if (info == null || info.seg != dloc.seg.id) continue;
+                Coord ul = screen(info.sc.mul(cmaps).add(e.getValue().ul));
+                if (ul == null) continue;
+                Coord asz = Coord.of(Math.max(1, (int) Math.round(e.getValue().sz().x * t)), Math.max(1, (int) Math.round(e.getValue().sz().y * t)));
+                if (!onscreen(ul, asz)) continue;
+                g.chcolor(edge.getRed(), edge.getGreen(), edge.getBlue(), 40);
+                g.frect(ul, asz);
+                g.chcolor();
+                frame(g, ul, asz, edge);
+                if (label == null || ul.y < label.y || (ul.y == label.y && ul.x < label.x)) label = ul;
+            }
+            if (label != null && t * CHUNK_SIZE >= UI.scale(60)) {
+                Tex tx = ChunkNavText.tex(ChunkNavText.small, (ok ? "" : "× ") + a.name, ok ? UITheme.ACCENT : ChunkPaint.SEAM);
+                Coord at = label.sub(0, tx.sz().y + UI.scale(1));
+                if (at.x >= 0 && at.y >= 0 && at.x + tx.sz().x < sz.x) {
+                    g.chcolor(13, 20, 21, 200);
+                    g.frect(at.sub(UI.scale(2), 0), tx.sz().add(UI.scale(4), 0));
+                    g.chcolor();
+                    g.image(tx, at);
+                }
+            }
+        }
     }
 
     /** On the edge tiles of a chunk: whether the planner can cross that border, and why not. */
@@ -188,8 +291,9 @@ final class ChunkNavMapView extends MiniMap {
                 drawLens(g, m, grid);
                 if (showBorders) drawBorders(g, grid);
                 if (showCross && tilepx() * CHUNK_SIZE >= UI.scale(40)) drawCrossings(g, grid);
+                if (showAreas) drawAreas(g, m);
                 drawSelection(g, m);
-                if (showPortals) drawPortals(g, grid);
+                if (showPortals && tilepx() * CHUNK_SIZE >= UI.scale(20)) drawPortals(g, grid);
             }
         }
         drawPlayer(g);
