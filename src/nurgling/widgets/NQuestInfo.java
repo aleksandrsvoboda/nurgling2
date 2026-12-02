@@ -10,6 +10,7 @@ import nurgling.conf.FontSettings;
 import nurgling.conf.NQuestTrackerProp;
 import nurgling.styles.UITheme;
 import nurgling.widgets.nsettings.Fonts;
+import nurgling.widgets.quest.GiverState;
 import nurgling.widgets.quest.QCond;
 import nurgling.widgets.quest.QuestFoldButton;
 import nurgling.widgets.quest.QuestFoldChip;
@@ -138,6 +139,11 @@ public class NQuestInfo extends Widget
     private final Set<String> markedGivers = new HashSet<>();
     /** The prop sets we published last rebuild, to tell a real change from a rebuild. */
     private final Map<String, HashSet<String>> markedProps = new HashMap<>();
+    /**
+     * Per-giver quest state, keyed by giver name, for the map markers. Replaced whole on every
+     * rebuild, so the map can read it from its draw without locking.
+     */
+    public volatile Map<String, GiverState> giverStates = Collections.emptyMap();
 
     /* village tab */
     private final TabStrip tabs;
@@ -1068,17 +1074,13 @@ public class NQuestInfo extends Widget
      */
     private boolean applyMarkerProps()
     {
+        Map<String, GiverState> states = GiverState.derive(model.quests(), model::canonGiver);
+        giverStates = states;
         Map<String, HashSet<String>> props = new HashMap<>();
-        for(QuestModel.TQuest q : model.quests()) {
-            if(q.giver != null && q.readyToTurnIn())
-                tag(props, q.giver, "tell");
-            for(QCond c : q.conds) {
-                if(c.ready || c.giver == null)
-                    continue;
-                String t = c.markerTag();
-                if(t != null)
-                    tag(props, model.canonGiver(c.giver), t);
-            }
+        for(GiverState st : states.values()) {
+            List<String> b = st.badges();
+            if(!b.isEmpty())
+                props.put(st.name, new HashSet<>(b));
         }
         boolean changed = false;
         for(String gone : markedGivers) {
@@ -1097,14 +1099,6 @@ public class NQuestInfo extends Widget
         markedProps.clear();
         markedProps.putAll(props);
         return changed;
-    }
-
-    private static void tag(Map<String, HashSet<String>> props, String giver, String tag)
-    {
-        HashSet<String> s = props.get(giver);
-        if(s == null)
-            props.put(giver, s = new HashSet<>());
-        s.add(tag);
     }
 
     /* ------------------------------------------------------------------ menus */
@@ -1896,6 +1890,12 @@ public class NQuestInfo extends Widget
     }
 
     /* ------------------------------------------------------------------ markers */
+
+    /** Map marker resources that stand for a quest giver: bushes, bumlings and giant toads. */
+    public static boolean isGiverMarker(String resnm)
+    {
+        return resnm != null && nurgling.tools.NParser.checkName(resnm, "small/bush", "small/bumling", "gianttoad");
+    }
 
     public class MarkerInfo
     {

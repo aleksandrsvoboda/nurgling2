@@ -6,6 +6,8 @@ import nurgling.*;
 import nurgling.overlays.map.MinimapChunkNavRenderer;
 import nurgling.overlays.map.MinimapClaimRenderer;
 import nurgling.overlays.map.MinimapDiscoveryRenderer;
+import nurgling.overlays.map.MinimapQuestGiverRenderer;
+import nurgling.widgets.quest.GiverState;
 import nurgling.overlays.map.MinimapExploredAreaRenderer;
 import nurgling.tools.ExploredArea;
 import nurgling.i18n.L10n;
@@ -2577,6 +2579,9 @@ NMiniMap extends MiniMap {
             parentWidget = parentWidget.parent;
         }
 
+        java.util.Map<String, GiverState> questStates = MinimapQuestGiverRenderer.states(this);
+        float markScale = scalef();
+
         for(Coord c : dgext) {
             DisplayGrid dgrid = display[dgext.ri(c)];
             if(dgrid == null)
@@ -2604,12 +2609,23 @@ NMiniMap extends MiniMap {
                 // markers whose sc is null). Keep sc in sync with where we actually draw
                 // so marker hover -- e.g. thingwall province lines -- works.
                 mark.sc = markPos;
+                boolean questGiver = (mark.m instanceof MapFile.SMarker) && NQuestInfo.isGiverMarker(((MapFile.SMarker)mark.m).res.name);
+                boolean dim = questGiver && MinimapQuestGiverRenderer.dim(questStates, mark.m.nm);
+                if(dim)
+                    MinimapQuestGiverRenderer.beginDim(g);
                 mark.draw(g, markPos);
+                if(dim)
+                    MinimapQuestGiverRenderer.endDim(g);
+                if(questGiver && questStates != null && mark.m.nm != null) {
+                    GiverState qst = questStates.get(mark.m.nm);
+                    if(qst != null)
+                        MinimapQuestGiverRenderer.draw(g, markPos, qst, markScale);
+                }
 
-                // Draw name for quest giver markers (bush/bumling)
+                // Draw name for quest giver markers (bush/bumling/giant toad)
                 if(mark.m instanceof MapFile.SMarker) {
                     MapFile.SMarker sm = (MapFile.SMarker)mark.m;
-                    if((Boolean)NConfig.get(NConfig.Key.showQuestGiverNames) && NParser.checkName(sm.res.name, "small/bush", "small/bumling", "gianttoad") && mark.m.nm != null && !mark.m.nm.isEmpty()) {
+                    if((Boolean)NConfig.get(NConfig.Key.showQuestGiverNames) && questGiver && mark.m.nm != null && !mark.m.nm.isEmpty()) {
                         Text nameText = NStyle.meter.render(mark.m.nm);
                         Coord textPos = markPos.add(0, UI.scale(10));
                         g.aimage(nameText.tex(), textPos, 0.5, 0);
@@ -2737,6 +2753,12 @@ NMiniMap extends MiniMap {
             Coord tc = c.sub(sz.div(2)).mul(scalef()).add(dloc.tc);
             DisplayMarker mark = markerat(tc);
             if(mark != null) {
+                if((mark.m instanceof MapFile.SMarker) && mark.m.nm != null && NQuestInfo.isGiverMarker(((MapFile.SMarker)mark.m).res.name)) {
+                    java.util.Map<String, GiverState> states = MinimapQuestGiverRenderer.states(this);
+                    GiverState qst = (states == null) ? null : states.get(mark.m.nm);
+                    if(qst != null && qst.level() != GiverState.Level.NONE)
+                        return(MinimapQuestGiverRenderer.tooltip(mark.m.nm, qst));
+                }
                 /* Thingwalls keep the game's own tooltip, which says more than the name; the timer hint
                  * would replace it. */
                 if(isTimerResource(mark.m) && !NParser.checkName(((MapFile.SMarker) mark.m).res.name, "thingwall"))
