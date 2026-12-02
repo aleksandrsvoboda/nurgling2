@@ -5,8 +5,11 @@ import nurgling.db.DatabaseManager;
 import nurgling.tools.NSearchItem;
 
 import java.sql.SQLException;
+import nurgling.db.dao.StorageItemDao;
+
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 
 public class NGlobalSearchItems implements Runnable {
@@ -35,6 +38,24 @@ public class NGlobalSearchItems implements Runnable {
         }
     }
 
+    /** A character carrying items that match the query: found, but never walked to. */
+    public static class CharacterHit {
+        public final String character;
+        public final int count;
+
+        public CharacterHit(String character, int count) {
+            this.character = character;
+            this.count = count;
+        }
+    }
+
+    private static volatile List<CharacterHit> characterHits = Collections.emptyList();
+
+    /** Characters carrying matches, most first. Never null. */
+    public static List<CharacterHit> characterHits() {
+        return characterHits;
+    }
+
     public static final ArrayList<String> containerHashes = new ArrayList<>();
     /**
      * Same result set as containerHashes, but keeping the coordinates. Published as an
@@ -52,6 +73,7 @@ public class NGlobalSearchItems implements Runnable {
     public static void clearResults() {
         resultsValid = false;
         hits = Collections.emptyList();
+        characterHits = Collections.emptyList();
         synchronized (containerHashes) {
             containerHashes.clear();
             updateVersion++;
@@ -98,37 +120,38 @@ public class NGlobalSearchItems implements Runnable {
                 String nameOp = isSQLite ? "LIKE" : "ILIKE";
                 String collation = isSQLite ? " COLLATE NOCASE" : "";
 
-                StringBuilder dynamicSql = new StringBuilder()
-                        .append("SELECT c.hash, c.grid_id, c.coord, ")
-                        .append("COUNT(*) AS match_count, MAX(si.quality) AS max_quality ")
-                        .append("FROM containers c ")
-                        .append("JOIN storageitems si ON c.hash = si.container ")
-                        .append("WHERE si.name ").append(nameOp).append(" ?").append(collation);
+                // Name and quality filter on si, shared by both queries
+                StringBuilder filter = new StringBuilder()
+                        .append("si.name ").append(nameOp).append(" ?").append(collation);
 
                 if (!item.q.isEmpty()) {
-                    dynamicSql.append(" AND (");
+                    filter.append(" AND (");
                     for (int i = 0; i < item.q.size(); i++) {
                         if (i > 0) {
-                            dynamicSql.append(" OR ");
+                            filter.append(" OR ");
                         }
-                        dynamicSql.append("(");
+                        filter.append("(");
                         switch (item.q.get(i).type) {
                             case MORE:
-                                dynamicSql.append("si.quality > ?");
+                                filter.append("si.quality > ?");
                                 break;
                             case LOW:
-                                dynamicSql.append("si.quality < ?");
+                                filter.append("si.quality < ?");
                                 break;
                             case EQ:
-                                dynamicSql.append("si.quality = ?");
+                                filter.append("si.quality = ?");
                                 break;
                         }
-                        dynamicSql.append(")");
+                        filter.append(")");
                     }
-                    dynamicSql.append(")");
+                    filter.append(")");
                 }
 
-                dynamicSql.append(" GROUP BY c.hash, c.grid_id, c.coord");
+                String dynamicSql = "SELECT c.hash, c.grid_id, c.coord, " +
+                        "COUNT(*) AS match_count, MAX(si.quality) AS max_quality " +
+                        "FROM containers c " +
+                        "JOIN storageitems si ON c.hash = si.container " +
+                        "WHERE " + filter + " GROUP BY c.hash, c.grid_id, c.coord";
 
                 Object[] params = new Object[1 + item.q.size()];
                 params[0] = "%" + item.name + "%";
@@ -137,7 +160,7 @@ public class NGlobalSearchItems implements Runnable {
                     params[i + 1] = item.q.get(i).val;
                 }
 
-                try (java.sql.ResultSet resultSet = adapter.executeQuery(dynamicSql.toString(), params)) {
+                try (java.sql.ResultSet resultSet = adapter.executeQuery(dynamicSql, params)) {
                     ArrayList<ContainerHit> found = new ArrayList<>();
                     ArrayList<String> foundHashes = new ArrayList<>();
                     while (resultSet.next()) {
@@ -156,6 +179,21 @@ public class NGlobalSearchItems implements Runnable {
                         containerHashes.addAll(foundHashes);
                         updateVersion++;
                     }
+                }
+
+                // Items on characters have no containers row, so the query above never sees them
+                String charSql = "SELECT si.container, COUNT(*) AS match_count FROM storageitems si " +
+                        "WHERE si.container LIKE '" + StorageItemDao.CHAR_TAG + "%' AND " + filter +
+                        " GROUP BY si.container";
+                try (java.sql.ResultSet resultSet = adapter.executeQuery(charSql, params)) {
+                    ArrayList<CharacterHit> found = new ArrayList<>();
+                    while (resultSet.next()) {
+                        found.add(new CharacterHit(
+                                resultSet.getString("container").substring(StorageItemDao.CHAR_TAG.length()),
+                                resultSet.getInt("match_count")));
+                    }
+                    found.sort(Comparator.comparingInt((CharacterHit h) -> -h.count).thenComparing(h -> h.character));
+                    characterHits = Collections.unmodifiableList(found);
                 }
 
                 return null;

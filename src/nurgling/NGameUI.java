@@ -62,6 +62,7 @@ public class NGameUI extends GameUI
     public nurgling.widgets.LevelPlanWindow levelPlanWindow = null;
     public nurgling.forage.ForageRecorder forageRecorder;
     public monitoring.PileWatch pileWatch;
+    public monitoring.CharacterItems characterItems;
     public nurgling.minelevel.MineLevelTracker mineLevel;
     public nurgling.widgets.ForageSearchWindow forageSearchWindow = null;
     public nurgling.timers.TimerNotifier timerNotifier;
@@ -299,6 +300,7 @@ public class NGameUI extends GameUI
         levelPlans = nurgling.sessions.SessionManager.getInstance().levelPlans(genus);
         forageRecorder = new nurgling.forage.ForageRecorder(this);
         pileWatch = new monitoring.PileWatch(this);
+        characterItems = new monitoring.CharacterItems(this);
         mineLevel = new nurgling.minelevel.MineLevelTracker(this, nurgling.sessions.SessionManager.getInstance().mineLevels(genus));
         timerNotifier = new nurgling.timers.TimerNotifier(this);
         taskDeadlines = new nurgling.todo.TaskDeadlines(this);
@@ -394,6 +396,8 @@ public class NGameUI extends GameUI
             forageRecorder.tick();
         if(pileWatch != null)
             pileWatch.tick();
+        if(characterItems != null)
+            characterItems.tick();
         if(mineLevel != null)
             mineLevel.tick();
         /* Last, so widgets that show themselves every tick are hidden again before anything is drawn. */
@@ -401,7 +405,17 @@ public class NGameUI extends GameUI
     }
 
     @Override
+    public void destroy() {
+        /* Before the children go: a game UI torn down with its whole UI only gets dispose(), so that flushes too */
+        if(characterItems != null)
+            characterItems.flush();
+        super.destroy();
+    }
+
+    @Override
     public void dispose() {
+        if(characterItems != null)
+            characterItems.flush();
         nurgling.plugins.NPluginManager.onGameUIDisposed(this);
         if(atlas != null) atlas.flush();
         if(todoStore != null)

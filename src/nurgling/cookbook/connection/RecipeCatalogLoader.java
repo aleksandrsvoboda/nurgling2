@@ -94,6 +94,8 @@ public class RecipeCatalogLoader implements Runnable {
         try {
             List<StorageItemDao.StorageItemData> items = VillageStorage.valid(
                     databaseManager.executeOperation(adapter -> new StorageItemDao().loadAllStorageItems(adapter)));
+            // Items on characters can't be fetched, so they don't make a recipe cookable
+            items.removeIf(StorageItemDao.StorageItemData::isOnCharacter);
             int all = items.size();
             if (VillageStorage.onlyVillage()) {
                 Set<Long> village = storage.village();

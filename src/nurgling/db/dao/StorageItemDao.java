@@ -13,6 +13,13 @@ import java.util.List;
 public class StorageItemDao {
 
     /**
+     * Rows of items a character carries: container is CHAR_TAG + the character's name, coordinates
+     * CHAR_TAG + where (e.g. "in Belt") + "|" + slot. They have no containers row, so every query that
+     * joins containers (search highlights, trails, fetching) leaves them out.
+     */
+    public static final String CHAR_TAG = "#char:";
+
+    /**
      * Storage item data class
      */
     public static class StorageItemData {
@@ -47,6 +54,24 @@ public class StorageItemDao {
 
         /** Stockpile items show no quality; they are stored without one and read back as 0. */
         public boolean hasQuality() { return quality > 0; }
+
+        /** A row of an item a character carries; it can be found but not fetched. */
+        public boolean isOnCharacter() {
+            return container != null && container.startsWith(CHAR_TAG);
+        }
+
+        /** The character carrying it, null for storage rows. */
+        public String getCharacter() {
+            return isOnCharacter() ? container.substring(CHAR_TAG.length()) : null;
+        }
+
+        /** Where on the character ("Inventory", "Equipped", "in Belt"...), null for storage rows. */
+        public String getWhere() {
+            if (!isOnCharacter() || coordinates == null || !coordinates.startsWith(CHAR_TAG))
+                return null;
+            int bar = coordinates.indexOf('|');
+            return coordinates.substring(CHAR_TAG.length(), bar >= 0 ? bar : coordinates.length());
+        }
 
         /** A barrel or cistern row: one row holding an amount (see BulkStorageWindowExtension). */
         public boolean isBulk() {

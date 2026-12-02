@@ -44,6 +44,10 @@ public class NSearchWidget extends Widget {
     // Embedded history list (replaces old floating popup)
     private Scrollport historyScroll;
     private boolean listShown = false;
+    /** "On characters: Karasique ×1 · Zorbo ×2" under the field while the query matches carried items. */
+    private Label charLine;
+    private java.util.List<monitoring.NGlobalSearchItems.CharacterHit> shownCharHits = java.util.Collections.emptyList();
+    private static final int MAX_CHARS_SHOWN = 4;
     private static final int LIST_HEIGHT = UI.scale(120);
 
     public Widget create(UI ui, Object[] args) {
@@ -129,6 +133,9 @@ public class NSearchWidget extends Widget {
         add(save, new Coord(0, tpos_y));
         add(list, new Coord(0, tpos_y));
         add(searchF, new Coord(help.sz.x + UI.scale(5), 0));
+        charLine = add(new Label("", nfnd), new Coord(help.sz.x + UI.scale(5), searchF.sz.y + UI.scale(2)));
+        charLine.setcolor(new java.awt.Color(224, 168, 74));
+        charLine.visible = false;
         helpwnd = new Window(new Coord(UI.scale(200), UI.scale(500)), "Help: search") {
             @Override
             public void draw(GOut g) {
@@ -159,7 +166,7 @@ public class NSearchWidget extends Widget {
             helpwnd.hide();
 
             // Embedded history list below search bar
-            int listY = searchF.sz.y + UI.scale(8);
+            int listY = listY();
             int listW = sz.x;
             historyScroll = add(new Scrollport(new Coord(listW, LIST_HEIGHT)), new Coord(0, listY));
             cmdList = historyScroll.cont.add(new CmdList(new Coord(listW, LIST_HEIGHT)), Coord.z);
@@ -184,11 +191,48 @@ public class NSearchWidget extends Widget {
         }
     }
 
+    /** Bottom of the search field, plus the character line when it shows. */
+    private int barHeight() {
+        return searchF.sz.y + (charLine != null && charLine.visible ? charLine.sz.y + UI.scale(2) : 0);
+    }
+
+    private int listY() {
+        return barHeight() + UI.scale(8);
+    }
+
     private void updateHeight() {
+        if (historyScroll != null)
+            historyScroll.move(new Coord(0, listY()));
         if (listShown && historyScroll != null) {
-            this.sz = new Coord(this.sz.x, searchF.sz.y + UI.scale(8) + LIST_HEIGHT);
+            this.sz = new Coord(this.sz.x, listY() + LIST_HEIGHT);
         } else {
-            this.sz = new Coord(this.sz.x, searchF.sz.y);
+            this.sz = new Coord(this.sz.x, barHeight());
+        }
+    }
+
+    /** Shows which characters carry matches; they get no highlight on the map. */
+    private void updateCharLine() {
+        java.util.List<monitoring.NGlobalSearchItems.CharacterHit> hits = monitoring.NGlobalSearchItems.characterHits();
+        if (hits == shownCharHits)
+            return;
+        shownCharHits = hits;
+        boolean show = !hits.isEmpty() && !searchF.text().isEmpty();
+        if (show) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < hits.size() && i < MAX_CHARS_SHOWN; i++) {
+                if (i > 0)
+                    sb.append(" \u00b7 ");
+                sb.append(hits.get(i).character).append(" \u00d7").append(hits.get(i).count);
+            }
+            if (hits.size() > MAX_CHARS_SHOWN)
+                sb.append(" +").append(hits.size() - MAX_CHARS_SHOWN);
+            charLine.settext(nurgling.i18n.L10n.get("storage.on_characters", sb.toString()));
+        }
+        if (charLine.visible != show) {
+            charLine.visible = show;
+            updateHeight();
+            if (parent != null)
+                parent.pack();
         }
     }
 
@@ -229,6 +273,7 @@ public class NSearchWidget extends Widget {
     @Override
     public void tick(double dt) {
         super.tick(dt);
+        updateCharLine();
 
         // Throttle search refresh to once per second instead of every frame
         searchTickAccum += dt;

@@ -1056,6 +1056,21 @@ public class NCore extends Widget
         return true;
     }
 
+    /**
+     * Replace every row of what a character carries with rows; empty clears it. Gated on isEnabled, not
+     * isReady: isReady is false while every pooled connection is busy, and a skipped write here would
+     * only be retried at the next change.
+     * @return whether the write was queued
+     */
+    public static boolean writeCharacterItems(String character, List<ItemWatcher.Row> rows) {
+        if (databaseManager == null || !databaseManager.isEnabled() || !(Boolean) NConfig.get(NConfig.Key.ndbenable)) {
+            return false;
+        }
+        databaseManager.submitTask(ItemWatcher.replacing(rows, databaseManager,
+                nurgling.db.dao.StorageItemDao.CHAR_TAG + character, 0, null));
+        return true;
+    }
+
     final ArrayList<String> targetGobs = new ArrayList<>();
 
     public void searchContainer(NSearchItem item) {
