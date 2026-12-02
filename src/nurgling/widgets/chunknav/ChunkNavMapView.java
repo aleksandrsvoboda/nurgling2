@@ -2,6 +2,7 @@ package nurgling.widgets.chunknav;
 
 import haven.*;
 import nurgling.navigation.ChunkNavData;
+import nurgling.navigation.ChunkPath;
 import nurgling.navigation.ChunkPortal;
 import nurgling.styles.UITheme;
 
@@ -19,7 +20,7 @@ final class ChunkNavMapView extends MiniMap {
     private final ChunkNavWindow wnd;
     private final ChunkPaint paint = new ChunkPaint();
     ChunkPaint.Lens lens = ChunkPaint.Lens.WALK;
-    boolean showPortals = true, showCross = true, showBorders = true, showAreas = true;
+    boolean showPortals = true, showCross = true, showBorders = true, showAreas = true, showRoute = true;
     private ChunkPortal lastPortalClick;
     private double lastPortalClickAt;
     private Coord hover = null;
@@ -154,6 +155,11 @@ final class ChunkNavMapView extends MiniMap {
     public boolean clickloc(Location loc, int button, boolean press) {
         if (button != 1 || press) return false;
         Hit h = hitAt(xlate(loc));
+        if (wnd.route().awaitingClick && h != null && h.chunk != null) {
+            wnd.select(h.chunk.gridId);
+            wnd.route().clicked(h.chunk.gridId, h.tile);
+            return true;
+        }
         if (h != null && h.portal != null) {
             double now = Utils.rtime();
             if (h.portal == lastPortalClick && now - lastPortalClickAt < 0.45) {
@@ -293,6 +299,7 @@ final class ChunkNavMapView extends MiniMap {
                 if (showCross && tilepx() * CHUNK_SIZE >= UI.scale(40)) drawCrossings(g, grid);
                 if (showAreas) drawAreas(g, m);
                 drawSelection(g, m);
+                if (showRoute) drawRoute(g, m);
                 if (showPortals && tilepx() * CHUNK_SIZE >= UI.scale(20)) drawPortals(g, grid);
             }
         }
@@ -439,6 +446,68 @@ final class ChunkNavMapView extends MiniMap {
                 }
                 g.chcolor();
             }
+        }
+    }
+
+    /**
+     * The tested route (orange), or the last route a bot planned (cyan): the stretches of it in the shown place, with
+     * its start, end and the portals it goes through marked.
+     */
+    private void drawRoute(GOut g, ChunkNavModel m) {
+        ChunkPath path = wnd.route().shownPath();
+        if (path == null || path.segments.isEmpty()) return;
+        Color col = wnd.route().shownIsBot() ? RouteBar.BOT : UITheme.ACCENT;
+        List<List<Coord>> runs = new ArrayList<>();
+        List<Coord> run = null;
+        long seg = dloc.seg.id;
+        Coord first = null, last = null;
+        for (int i = 0; i < path.segments.size(); i++) {
+            ChunkPath.PathSegment s = path.segments.get(i);
+            MapFile.GridInfo info = m.at(s.gridId);
+            if (info == null || info.seg != seg) {
+                run = null;
+                continue;
+            }
+            if (run == null) runs.add(run = new ArrayList<>());
+            for (ChunkPath.TileStep st : s.steps) {
+                Coord c = tileCentre(info.sc, st.localCoord.x, st.localCoord.y);
+                if (c == null) continue;
+                /* drop the middle of straight stretches */
+                int n = run.size();
+                if (n >= 2) {
+                    Coord a = run.get(n - 2), b = run.get(n - 1);
+                    if ((long) (b.x - a.x) * (c.y - b.y) == (long) (b.y - a.y) * (c.x - b.x)) run.remove(n - 1);
+                }
+                run.add(c);
+                if (i == 0 && first == null) first = c;
+                if (i == path.segments.size() - 1) last = c;
+            }
+            if (s.type == ChunkPath.SegmentType.PORTAL) run = null;
+        }
+        double w = Math.max(2, UI.scale(3));
+        for (List<Coord> r : runs) {
+            g.chcolor(0, 0, 0, 160);
+            for (int i = 1; i < r.size(); i++) g.line(r.get(i - 1), r.get(i), w + 2);
+            g.chcolor(col);
+            for (int i = 1; i < r.size(); i++) g.line(r.get(i - 1), r.get(i), w);
+            g.chcolor();
+        }
+        int rr = UI.scale(5);
+        if (first != null && first.x > rr && first.y > rr && first.x < sz.x - rr && first.y < sz.y - rr) {
+            g.chcolor(0, 0, 0, 200);
+            g.fellipse(first, Coord.of(rr + 1, rr + 1));
+            g.chcolor(Color.WHITE);
+            g.fellipse(first, Coord.of(rr - 1, rr - 1));
+            g.chcolor();
+        }
+        if (last != null && last.x > rr && last.y > rr && last.x < sz.x - rr && last.y < sz.y - rr) {
+            g.chcolor(0, 0, 0, 200);
+            g.fellipse(last, Coord.of(rr + 2, rr + 2));
+            g.chcolor(col);
+            g.fellipse(last, Coord.of(rr + 1, rr + 1));
+            g.chcolor(0, 0, 0, 220);
+            g.fellipse(last, Coord.of(rr / 2, rr / 2));
+            g.chcolor();
         }
     }
 

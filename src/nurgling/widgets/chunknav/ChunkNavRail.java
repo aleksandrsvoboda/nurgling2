@@ -83,6 +83,7 @@ final class ChunkNavRail extends Widget {
             y = toggle(y, "chunknav.show.portals", map.showPortals, v -> map.showPortals = v);
             y = toggle(y, "chunknav.show.cross", map.showCross, v -> map.showCross = v);
             y = toggle(y, "chunknav.show.areas", map.showAreas, v -> map.showAreas = v);
+            y = toggle(y, "chunknav.show.route", map.showRoute, v -> map.showRoute = v);
             y = toggle(y, "chunknav.show.borders", map.showBorders, v -> map.showBorders = v);
             resize(Coord.of(w, y + UI.scale(4)));
         }

@@ -13,7 +13,7 @@ import static nurgling.navigation.ChunkNavConfig.CHUNK_SIZE;
 /** The right-hand panel: what is recorded about the selected chunk, or totals when none is selected. */
 final class ChunkInspector extends Widget {
     private final ChunkNavWindow wnd;
-    private final Button rerecord, delete, deleteAll;
+    private final Button plan, rerecord, delete, deleteAll;
     private double deleteArmed = 0;
     /** Portal rows of the last draw, for clicks: row area -> portal. */
     private final List<Pair<Area, ChunkPortal>> portalRows = new ArrayList<>();
@@ -22,6 +22,8 @@ final class ChunkInspector extends Widget {
     ChunkInspector(ChunkNavWindow wnd, Coord sz) {
         super(sz);
         this.wnd = wnd;
+        plan = add(new Button(sz.x - PAD * 2, ChunkNavText.get("chunknav.insp.plan"), () -> wnd.route().planToSelected()), Coord.z);
+        plan.settip(ChunkNavText.get("chunknav.insp.plan_tip"));
         rerecord = add(new Button(sz.x - PAD * 2, ChunkNavText.get("chunknav.insp.rerecord"), wnd::rerecord), Coord.z);
         rerecord.settip(ChunkNavText.get("chunknav.insp.rerecord_tip"));
         delete = add(new Button(sz.x - PAD * 2, ChunkNavText.get("chunknav.insp.delete"), this::deleteClicked), Coord.z);
@@ -38,9 +40,10 @@ final class ChunkInspector extends Widget {
     private void layout() {
         if (deleteAll == null) return;
         int w = sz.x - PAD * 2;
-        for (Button b : new Button[] {rerecord, delete, deleteAll}) b.resize(Coord.of(w, b.sz.y));
+        for (Button b : new Button[] {plan, rerecord, delete, deleteAll}) b.resize(Coord.of(w, b.sz.y));
         delete.move(Coord.of(PAD, sz.y - PAD - delete.sz.y));
         rerecord.move(Coord.of(PAD, delete.c.y - UI.scale(4) - rerecord.sz.y));
+        plan.move(Coord.of(PAD, rerecord.c.y - UI.scale(4) - plan.sz.y));
         deleteAll.move(Coord.of(PAD, sz.y - PAD - deleteAll.sz.y));
     }
 
@@ -66,7 +69,7 @@ final class ChunkInspector extends Widget {
         super.tick(dt);
         if (deleteArmed != 0 && Utils.rtime() - deleteArmed >= 4) selectionChanged();
         ChunkNavData c = wnd.selectedChunk();
-        rerecord.visible = delete.visible = c != null;
+        plan.visible = rerecord.visible = delete.visible = c != null;
         rerecord.disable(c == null || !wnd.isLoaded(c.gridId));
         deleteAll.visible = c == null;
     }
@@ -144,7 +147,7 @@ final class ChunkInspector extends Widget {
         y = drawBorders(g, m, c, y);
 
         y = header(g, ChunkNavText.get("chunknav.insp.portals", c.portals.size()), y);
-        int limit = rerecord.c.y - UI.scale(6);
+        int limit = plan.c.y - UI.scale(6);
         if (c.portals.isEmpty())
             y = line(g, ChunkNavText.small, ChunkNavText.get("chunknav.insp.no_portals"), UITheme.MUTED, y);
         for (ChunkPortal p : c.portals) {

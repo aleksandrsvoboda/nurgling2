@@ -21,7 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class ChunkNavWindow extends Window {
     private static final String SZPREF = "wndsz-chunknav";
     private static final int PAD = UI.scale(6);
-    private static final int RAIL_W = UI.scale(184), INSP_W = UI.scale(250), STATUS_H = UI.scale(24), TAB_H = UI.scale(24);
+    private static final int RAIL_W = UI.scale(184), INSP_W = UI.scale(250), STATUS_H = UI.scale(24), TAB_H = UI.scale(24), ROUTE_H = UI.scale(30);
 
     private final ChunkNavMapView map;
     private final SchematicView schematic;
@@ -31,6 +31,7 @@ public class ChunkNavWindow extends Window {
     private final ChunkNavRail rail;
     private final ChunkInspector insp;
     private final StatusStrip status;
+    private final RouteBar route;
 
     private volatile ChunkNavModel model;
     private long selected = -1;
@@ -55,6 +56,7 @@ public class ChunkNavWindow extends Window {
         rail = add(new ChunkNavRail(this, Coord.of(RAIL_W, UI.scale(100))), Coord.z);
         insp = add(new ChunkInspector(this, Coord.of(INSP_W, UI.scale(400))), Coord.z);
         status = add(new StatusStrip(), Coord.z);
+        route = add(new RouteBar(this, Coord.of(UI.scale(600), ROUTE_H)), Coord.z);
         posmem("chunknav");
         reqclose(this::reqdestroy);
         arrange();
@@ -106,12 +108,14 @@ public class ChunkNavWindow extends Window {
         int mx = RAIL_W + PAD, mw = cs.x - RAIL_W - INSP_W - PAD * 2;
         tabMap.move(Coord.of(mx, 0));
         tabGraph.move(Coord.of(mx + tabMap.sz.x + UI.scale(3), 0));
-        Coord vsz = Coord.of(mw, cs.y - STATUS_H - TAB_H - UI.scale(4));
+        Coord vsz = Coord.of(mw, cs.y - STATUS_H - TAB_H - ROUTE_H - UI.scale(4));
         for (Widget v : new Widget[] {map, schematic, graph}) {
             v.move(Coord.of(mx, TAB_H + UI.scale(2)));
             v.resize(vsz);
         }
         showViews();
+        route.move(Coord.of(mx, TAB_H + UI.scale(2) + vsz.y));
+        route.resize(Coord.of(mw, ROUTE_H));
         status.move(Coord.of(mx, cs.y - STATUS_H));
         status.resize(Coord.of(mw, STATUS_H));
     }
@@ -124,6 +128,10 @@ public class ChunkNavWindow extends Window {
 
     ChunkNavMapView map() {
         return map;
+    }
+
+    RouteBar route() {
+        return route;
     }
 
     long selected() {
@@ -215,7 +223,7 @@ public class ChunkNavWindow extends Window {
         return false;
     }
 
-    private ChunkNavManager manager() {
+    ChunkNavManager manager() {
         if (ui == null || !(ui.gui instanceof NGameUI) || !(ui.gui.map instanceof NMapView)) return null;
         ChunkNavManager m = ((NMapView) ui.gui.map).getChunkNavManager();
         return m != null && m.isInitialized() ? m : null;
