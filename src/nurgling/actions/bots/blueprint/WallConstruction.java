@@ -40,6 +40,8 @@ final class WallConstruction
     private static final long MENU_TIMEOUT_MS = 3000;
     private static final long CURSOR_TIMEOUT_MS = 5000;
     private static final long PLACE_TIMEOUT_MS = 10000;
+    /** How long the server may take to walk the character to a new sign and open it. */
+    private static final long SELF_OPEN_MS = 15000;
     /** A whole wall that takes more steps than this is going in circles. */
     private static final int MAX_STEPS = 2000;
     /** Tries at one run (or first post) that leave it unfinished before it is given up. */
@@ -373,6 +375,9 @@ final class WallConstruction
         signs = waitSigns(kind, fromC, toC);
         if (signs.isEmpty())
             return null;    // nothing to feed: the server built it outright, or the next pass sees why not
+        // The server walks over and opens the sign itself; walking off first loses the empty sign.
+        boolean opened = feeder.waitWindow(SELF_OPEN_MS) != null;
+        System.out.println("[WallBuilder] " + signs.size() + " sign(s); window opened by itself: " + opened);
         String why = feedAll(kind, signs, anchor, anchorAt);
         if (feeder.lastRequired() != null && !feeder.lastRequired().isEmpty())
             learned.put(stepKey, new LinkedHashMap<>(feeder.lastRequired()));

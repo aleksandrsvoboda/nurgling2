@@ -76,6 +76,7 @@ final class SignFeeder
     {
         String lastProgress = null;
         int stalls = 0;
+        int gone = 0;
         while (true)
         {
             // Re-resolved every pass: trips for materials or water can move the map origin.
@@ -93,7 +94,13 @@ final class SignFeeder
             }
             Window wnd = openWindow(sign);
             if (wnd == null)
+            {
+                // The sign left while we walked to it: the next pass says whether it was built.
+                Gob now = GhostConstruction.realGobAt(gui, pos);
+                if ((now == null || !GhostConstruction.isSign(now)) && gone++ < 1)
+                    continue;
                 return Outcome.skip(L10n.get("bbuilder.reason.cant_open"));
+            }
             Map<String, int[]> slots = readSlots(wnd);
             if (slots == null)
                 return Outcome.skip(L10n.get("bbuilder.reason.cant_read"));
@@ -195,9 +202,30 @@ final class SignFeeder
 
     private boolean approach(Gob target) throws InterruptedException
     {
+        // PathFinder looks the gob up by id and fails hard when it has left the object cache.
+        if (nurgling.tools.Finder.findGob(target.id) == null)
+            return false;
         PathFinder pf = new PathFinder(target);
         pf.isHardMode = true;
         return pf.run(gui).IsSuccess();
+    }
+
+    /**
+     * Waits up to {@code ms} for a construction window to open by itself: after a placement the
+     * server walks the character to the sign and opens it. Walking off instead loses an empty sign.
+     */
+    Window waitWindow(long ms) throws InterruptedException
+    {
+        long deadline = System.currentTimeMillis() + ms;
+        NUtils.addTask(new NTask()
+        {
+            @Override
+            public boolean check()
+            {
+                return constructionWindow() != null || System.currentTimeMillis() > deadline;
+            }
+        });
+        return constructionWindow();
     }
 
     /** The construction window for {@code sign}, opening it when needed. */
