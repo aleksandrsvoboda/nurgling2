@@ -407,18 +407,26 @@ final class WallConstruction
         src = GhostConstruction.realGobAt(gui, srcC);
         if (src == null) return L10n.get("wall.reason.no_post");
 
-        PathFinder pf = new PathFinder(src);
+        // "Place cornerpost" walks the character to the post's cell by itself and snags on the wall:
+        // stand on that cell first. Everything else is used from next to its source piece.
+        boolean onCell = want.equals("place post");
+        Coord2d goal = onCell ? toC : src.rc;
+        PathFinder pf = onCell ? new PathFinder(toC) : new PathFinder(src);
         pf.isHardMode = true;
         boolean walked = pf.run(gui).IsSuccess();
-        System.out.println("[WallBuilder] nav: to " + src.ngob.name + " " + src.rc + " " + (walked ? "ok" : "FAILED")
-                + ", player at " + playerAt() + " (" + String.format("%.1f", src.rc.dist(playerAt())) + " away)");
+        System.out.println("[WallBuilder] nav: to " + (onCell ? "the post's cell " : src.ngob.name + " ") + goal + " "
+                + (walked ? "ok" : "FAILED") + ", player at " + playerAt() + " (" + String.format("%.1f", goal.dist(playerAt())) + " away)");
         if (!walked)
             return L10n.get("bbuilder.reason.cant_walk");
 
         String err = openCursor(src, want);
         if (err != null) return err;
 
-        String placed = buildGate ? placeGate(run, fromC, toC) : placeLine(run, step, srcC, d, tiles, want);
+        String placed;
+        if (onCell)
+            placed = placePost(kind, srcC, toC);
+        else
+            placed = buildGate ? placeGate(run, fromC, toC) : placeLine(run, step, srcC, d, tiles, want);
         if (placed != null)
         {
             buildings.cancelPlacing();
@@ -434,7 +442,7 @@ final class WallConstruction
         if (feeder.lastRequired() != null && !feeder.lastRequired().isEmpty())
             learned.put(kind.id + "/" + want + "/" + (buildGate ? tiles : placedTiles), new LinkedHashMap<>(feeder.lastRequired()));
         if (why == null && placedAt != null)
-            waitStanding(kind, placedAt, srcC, toC);
+            waitStanding(kind, placedAt, srcC, toC, onCell ? kind.post : null);
         return why;
     }
 
@@ -584,7 +592,7 @@ final class WallConstruction
      * After a run's sign is done, waits for its far post to show up, so the next look at the wall
      * sees the run standing (the sign goes before the pieces arrive). Logs what stands there.
      */
-    private void waitStanding(Kind kind, Coord2d far, Coord2d fromC, Coord2d toC) throws InterruptedException
+    private void waitStanding(Kind kind, Coord2d far, Coord2d fromC, Coord2d toC, String wantRes) throws InterruptedException
     {
         long deadline = System.currentTimeMillis() + STANDING_MS;
         NUtils.addTask(new NTask()
@@ -593,7 +601,8 @@ final class WallConstruction
             public boolean check()
             {
                 Gob g = GhostConstruction.realGobAt(gui, far);
-                return (g != null && WallKinds.kindOf(g.ngob.name) == kind) || System.currentTimeMillis() > deadline;
+                boolean there = g != null && ((wantRes != null) ? wantRes.equals(g.ngob.name) : WallKinds.kindOf(g.ngob.name) == kind);
+                return there || System.currentTimeMillis() > deadline;
             }
         });
         Map<String, Integer> seen = new TreeMap<>();
@@ -816,6 +825,52 @@ final class WallConstruction
         if (step.x > 0) return 2;
         if (step.y > 0) return 4;
         return 8;
+    }
+
+    /**
+     * "Place cornerpost" was picked on the last segment: the server walks the character to the post's
+     * cell and puts the sign there, no cursor. Waits for that sign (or the post, or a cursor after
+     * all, which is then placed on the cell). Null when it is up.
+     */
+    private String placePost(Kind kind, Coord2d segC, Coord2d postC) throws InterruptedException
+    {
+        long deadline = System.currentTimeMillis() + PLACE_TIMEOUT_MS;
+        NUtils.addTask(new NTask()
+        {
+            @Override
+            public boolean check()
+            {
+                Gob g = GhostConstruction.realGobAt(gui, postC);
+                return gui.map.placing != null || !signsIn(kind, segC, postC).isEmpty()
+                        || (g != null && kind.post.equals(g.ngob.name)) || System.currentTimeMillis() > deadline;
+            }
+        });
+        placedAt = postC;
+        placedTiles = 1;
+        List<Gob> signs = signsIn(kind, segC, postC);
+        if (!signs.isEmpty())
+        {
+            System.out.println("[WallBuilder] place post: sign at " + signs.get(0).rc + " (post cell " + postC + ")");
+            return null;
+        }
+        Gob there = GhostConstruction.realGobAt(gui, postC);
+        if (there != null && kind.post.equals(there.ngob.name))
+            return null;
+        if (gui.map.placing == null)
+        {
+            System.out.println("[WallBuilder] place post: nothing appeared; player at " + playerAt() + ", post cell " + postC
+                    + (gui.ui.getLastError() != null ? ", error: " + gui.ui.getLastError() : ""));
+            return L10n.get("wall.reason.no_post_sign");
+        }
+        MapView.Plob plob = buildings.waitPlob();
+        if (plob == null) return L10n.get("wall.reason.no_post_sign");
+        Object adj = plob.adjust;
+        System.out.println("[WallBuilder] place post cursor: " + adj.getClass().getName() + " res " + GhostConstruction.plobResName(plob)
+                + (isWallext(adj) ? " " + readExt(adj) : "") + ", placing at " + postC);
+        plob.move(postC, 0);
+        gui.ui.dropLastError();
+        gui.map.wdgmsg("place", postC.floor(posres), 0, 1, 0);
+        return null;
     }
 
     /**
