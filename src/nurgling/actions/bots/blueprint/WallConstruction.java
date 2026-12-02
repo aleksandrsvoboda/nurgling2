@@ -1,0 +1,727 @@
+package nurgling.actions.bots.blueprint;
+
+import haven.*;
+import nurgling.GhostAlpha;
+import nurgling.NFlowerMenu;
+import nurgling.NGameUI;
+import nurgling.NUtils;
+import nurgling.actions.PathFinder;
+import nurgling.i18n.L10n;
+import nurgling.pf.NHitBoxD;
+import nurgling.planning.PlanningGhost;
+import nurgling.planning.PlanningLayerManager;
+import nurgling.planning.walls.WallKinds;
+import nurgling.planning.walls.WallKinds.Kind;
+import nurgling.planning.walls.WallKinds.Piece;
+import nurgling.planning.walls.WallTopology;
+import nurgling.tasks.NFlowerMenuIsClosed;
+import nurgling.tasks.NTask;
+import nurgling.widgets.NBasePlannerWidget;
+
+import java.lang.reflect.Field;
+import java.util.*;
+import java.util.function.Consumer;
+
+import static haven.OCache.posres;
+
+/**
+ * Builds planned walls, palisades and fences. A wall isn't placed like a building: one first
+ * cornerpost comes from the Build button, and every further run is placed from a standing
+ * cornerpost (right-click it, extend, the server's {@code gfx/terobjs/arch/wallext} cursor). So the
+ * bot grows each wall outward from its standing posts, run by run, reading the plan's shape from
+ * {@link WallTopology} again after every step: a rerun picks up exactly where the last one stopped.
+ * <p>
+ * The extend cursor's rules (open directions, longest run) are read from the live cursor every
+ * time. Flower-menu labels and the cursor are logged ("[WallBuilder]") so a mismatch is easy to see.
+ */
+final class WallConstruction
+{
+    private static final String WALLEXT = "Wallext";
+    private static final long MENU_TIMEOUT_MS = 3000;
+    private static final long CURSOR_TIMEOUT_MS = 5000;
+    private static final long PLACE_TIMEOUT_MS = 10000;
+    /** A whole wall that takes more steps than this is going in circles. */
+    private static final int MAX_STEPS = 2000;
+    /** Tries at one run (or first post) that leave it unfinished before it is given up. */
+    private static final int MAX_TRIES = 4;
+    /** Petals the bot never picks, whatever else they say. */
+    private static final String[] NEVER = {"seal", "destroy", "demolish", "remove", "repair", "inspect"};
+
+    private final NGameUI gui;
+    private final PlanningLayerManager plan;
+    private final GhostConstruction buildings;
+    private final SignFeeder feeder;
+    /** Stop at the first run or first post that can't be built (the builder window's option). */
+    private final boolean stopOnProblem;
+    private boolean stopped = false;
+
+    WallConstruction(NGameUI gui, PlanningLayerManager plan, MaterialFetcher fetcher, GhostConstruction buildings,
+                     boolean stopOnProblem)
+    {
+        this.gui = gui;
+        this.plan = plan;
+        this.buildings = buildings;
+        this.feeder = new SignFeeder(gui, fetcher);
+        this.stopOnProblem = stopOnProblem;
+    }
+
+    /**
+     * Builds every wall job (all wall kinds mixed). {@code finished} is called once per job as soon
+     * as its status is settled; jobs still pending when nothing more can be done get a reason.
+     */
+    void build(List<GhostJob> jobs, Consumer<GhostJob> finished) throws InterruptedException, GhostConstruction.FatalException
+    {
+        Map<Kind, List<GhostJob>> byKind = new LinkedHashMap<>();
+        for (GhostJob j : jobs)
+            byKind.computeIfAbsent(WallKinds.kindOf(j.ghost.resName), k -> new ArrayList<>()).add(j);
+        for (Map.Entry<Kind, List<GhostJob>> e : byKind.entrySet())
+        {
+            // Stopped at a problem: the other kinds stay pending ("not reached" in the report).
+            if (stopped) break;
+            buildKind(e.getKey(), e.getValue(), finished);
+        }
+    }
+
+    private void buildKind(Kind kind, List<GhostJob> jobs, Consumer<GhostJob> finished)
+            throws InterruptedException, GhostConstruction.FatalException
+    {
+        for (GhostJob j : jobs)
+            j.buttonName = kind.name;
+        Set<String> skipped = new HashSet<>();
+        Map<String, String> reasons = new HashMap<>();
+        Map<String, Integer> tries = new HashMap<>();
+        boolean first = true;
+        int steps = 0, runsBuilt = 0;
+        WallTopology topo = null;
+        while (steps++ < MAX_STEPS && !stopped)
+        {
+            List<GhostJob> pending = pending(jobs, finished);
+            if (pending.isEmpty()) break;
+            if (!anyLoadedNear(pending) && !buildings.goTo(nearest(pending).ghost))
+            {
+                for (GhostJob j : pending) settle(j, L10n.get("bbuilder.reason.unreachable"), finished);
+                break;
+            }
+            topo = topology(kind, pending);
+            markDone(topo, pending, first, finished);
+            first = false;
+            Gob player = NUtils.player();
+            Coord at = (player == null) ? Coord.z : WallTopology.tileOf(player.rc);
+            WallTopology.Step step = topo.next(at, skipped);
+            if (step == null) break;
+            String key = step.isSeed() ? step.component.key() : step.run.key();
+            if (tries.merge(key, 1, Integer::sum) > MAX_TRIES)
+            {
+                skipped.add(key);
+                reasons.putIfAbsent(key, L10n.get("bbuilder.reason.no_progress"));
+                stopped = stopOnProblem;
+                continue;
+            }
+            if (step.isSeed())
+            {
+                GhostJob seed = jobAt(topo, step.seedPost, pending);
+                if (seed == null)
+                {
+                    skipped.add(step.component.key());
+                    continue;
+                }
+                gui.msg(L10n.get("wall.progress.first", kind.name));
+                buildings.build(seed);
+                if (seed.status == GhostJob.Status.BUILT || seed.status == GhostJob.Status.ALREADY_BUILT)
+                {
+                    finished.accept(seed);
+                } else
+                {
+                    skipped.add(step.component.key());
+                    reasons.put(step.component.key(), L10n.get("wall.reason.first_post", seed.reason));
+                    seed.status = GhostJob.Status.PENDING;
+                    stopped = stopOnProblem;
+                }
+                continue;
+            }
+            gui.msg(L10n.get("wall.progress.run", kind.name, step.run.len, ++runsBuilt));
+            String why = buildRun(kind, topo, step);
+            if (why != null)
+            {
+                System.out.println("[WallBuilder] run " + step.run.key() + " skipped: " + why);
+                skipped.add(step.run.key());
+                reasons.put(step.run.key(), why);
+                stopped = stopOnProblem;
+            }
+        }
+        // What is left could not be built: give each ghost the reason of the part it belongs to.
+        List<GhostJob> left = pending(jobs, finished);
+        if (left.isEmpty()) return;
+        topo = topology(kind, left);
+        markDone(topo, left, false, finished);
+        for (GhostJob j : pending(jobs, finished))
+            settle(j, reasonFor(topo, j, reasons), finished);
+    }
+
+    /* ---------------- plan state ---------------- */
+
+    private List<GhostJob> pending(List<GhostJob> jobs, Consumer<GhostJob> finished)
+    {
+        List<GhostJob> out = new ArrayList<>();
+        for (GhostJob j : jobs)
+        {
+            if (j.status != GhostJob.Status.PENDING) continue;
+            if (!plan.hasGhostById(j.ghost.id))
+            {
+                settle(j, L10n.get("bbuilder.reason.removed"), finished);
+                continue;
+            }
+            out.add(j);
+        }
+        return out;
+    }
+
+    private void settle(GhostJob j, String reason, Consumer<GhostJob> finished)
+    {
+        j.skip(reason);
+        finished.accept(j);
+    }
+
+    private boolean anyLoadedNear(List<GhostJob> jobs)
+    {
+        Gob player = NUtils.player();
+        if (player == null) return false;
+        for (GhostJob j : jobs)
+        {
+            Coord2d wp = plan.worldPosOf(j.ghost);
+            if (wp != null && wp.dist(player.rc) < MCache.cmaps.x * MCache.tilesz.x) return true;
+        }
+        return false;
+    }
+
+    private GhostJob nearest(List<GhostJob> jobs)
+    {
+        Gob player = NUtils.player();
+        GhostJob best = jobs.get(0);
+        double bd = Double.MAX_VALUE;
+        for (GhostJob j : jobs)
+        {
+            Coord2d wp = plan.worldPosOf(j.ghost);
+            if (wp == null || player == null) continue;
+            if (wp.dist(player.rc) < bd)
+            {
+                bd = wp.dist(player.rc);
+                best = j;
+            }
+        }
+        return best;
+    }
+
+    /** The kind's planned pieces still to build, plus every standing piece of that kind in view. */
+    private WallTopology topology(Kind kind, List<GhostJob> pending)
+    {
+        List<WallTopology.Part> parts = new ArrayList<>();
+        for (GhostJob j : pending)
+        {
+            Coord2d wp = plan.worldPosOf(j.ghost);
+            if (wp == null) continue;
+            parts.add(new WallTopology.Part(WallKinds.pieceOf(j.ghost.resName), wp, j.ghost.angleRadians(), false, j));
+        }
+        for (Gob gob : standing(kind))
+            parts.add(new WallTopology.Part(WallKinds.pieceOf(gob.ngob.name), gob.rc, gob.a, true, gob));
+        return new WallTopology(kind, parts);
+    }
+
+    private List<Gob> standing(Kind kind)
+    {
+        List<Gob> out = new ArrayList<>();
+        synchronized (gui.ui.sess.glob.oc)
+        {
+            for (Gob gob : gui.ui.sess.glob.oc)
+            {
+                if (gob instanceof OCache.Virtual || gob instanceof MapView.Plob || gob.id <= 0) continue;
+                if (gob.getattr(GhostAlpha.class) != null || gob.ngob == null || gob.ngob.name == null) continue;
+                if (WallKinds.kindOf(gob.ngob.name) == kind) out.add(gob);
+            }
+        }
+        return out;
+    }
+
+    private void markDone(WallTopology topo, List<GhostJob> pending, boolean first, Consumer<GhostJob> finished)
+    {
+        for (WallTopology.Cell c : topo.cells.values())
+        {
+            for (WallTopology.Part p : c.ghosts)
+            {
+                GhostJob j = (GhostJob) p.ref;
+                if (j.status != GhostJob.Status.PENDING || !pending.contains(j) || !topo.isDone(p)) continue;
+                j.status = first ? GhostJob.Status.ALREADY_BUILT : GhostJob.Status.BUILT;
+                finished.accept(j);
+            }
+        }
+    }
+
+    private static GhostJob jobAt(WallTopology topo, Coord tile, List<GhostJob> pending)
+    {
+        WallTopology.Cell c = topo.cells.get(tile);
+        if (c == null) return null;
+        for (WallTopology.Part p : c.ghosts)
+            if (p.piece == Piece.POST && pending.contains((GhostJob) p.ref)) return (GhostJob) p.ref;
+        return null;
+    }
+
+    private String reasonFor(WallTopology topo, GhostJob j, Map<String, String> reasons)
+    {
+        Coord2d wp = plan.worldPosOf(j.ghost);
+        if (wp == null) return L10n.get("bbuilder.reason.not_loaded");
+        WallTopology.Part part = null;
+        for (WallTopology.Cell c : topo.cells.values())
+            for (WallTopology.Part p : c.ghosts)
+                if (p.ref == j) part = p;
+        if (part == null) return L10n.get("bbuilder.reason.not_loaded");
+        if (topo.isCovered(part)) return L10n.get("wall.reason.covered");
+        if (topo.stray.contains(part)) return L10n.get("wall.reason.stray");
+        Set<Coord> mine = new HashSet<>(part.tiles());
+        for (WallTopology.Run r : topo.runs)
+        {
+            boolean ends = mine.contains(r.a) || mine.contains(r.b);
+            boolean inside = !Collections.disjoint(mine, r.inside);
+            if (!ends && !inside) continue;
+            if (inside && r.problem != null) return r.problem;
+            String why = reasons.get(r.key());
+            if (why != null && (inside || !ends)) return why;
+        }
+        for (WallTopology.Component comp : topo.components)
+        {
+            if (!Collections.disjoint(comp.posts, mine) || comp.runs.stream().anyMatch(r -> !Collections.disjoint(r.inside, mine)))
+            {
+                String why = reasons.get(comp.key());
+                if (why != null) return why;
+            }
+        }
+        for (WallTopology.Run r : topo.runs)
+        {
+            String why = reasons.get(r.key());
+            if (why != null && (mine.contains(r.a) || mine.contains(r.b))) return why;
+        }
+        return L10n.get("wall.reason.waits");
+    }
+
+    /* ---------------- one run ---------------- */
+
+    /** Builds one step of a run; null when it went fine, else why not. */
+    private String buildRun(Kind kind, WallTopology topo, WallTopology.Step step) throws InterruptedException, GhostConstruction.FatalException
+    {
+        WallTopology.Run run = step.run;
+        PlanningGhost anchor = anchorOf(topo, run);
+        if (anchor == null) return L10n.get("bbuilder.reason.not_loaded");
+        Coord2d anchorAt = plan.worldPosOf(anchor);
+        if (anchorAt == null) return L10n.get("bbuilder.reason.not_loaded");
+        Coord2d fromC = WallTopology.centre(step.from);
+        Coord2d toC = WallTopology.centre(step.to());
+
+        // A sign left from an earlier attempt: finish it before placing anything new.
+        List<Gob> signs = signsIn(kind, fromC, toC);
+        if (!signs.isEmpty())
+            return feedAll(kind, signs, anchor, anchorAt);
+
+        Gob post = GhostConstruction.realGobAt(gui, fromC);
+        if (post == null || post.ngob == null || !kind.post.equals(post.ngob.name))
+            return L10n.get("wall.reason.no_post");
+
+        boolean gate = run.type == WallTopology.RunType.GATE;
+        boolean buildGate = gate && run.aBuilt && run.bBuilt;
+        Gob blocker = blocker(kind, run, buildGate);
+        if (blocker != null)
+            return L10n.get("bbuilder.reason.blocked", NBasePlannerWidget.shortName(blocker.ngob.name));
+
+        PathFinder pf = new PathFinder(post);
+        pf.isHardMode = true;
+        if (!pf.run(gui).IsSuccess())
+            return L10n.get("bbuilder.reason.cant_walk");
+
+        String want = buildGate ? "build gate" : gate ? "prepare gate" : "extend";
+        String err = openCursor(post, want);
+        if (err != null) return err;
+
+        String placed;
+        if (buildGate)
+            placed = placeGate(run, fromC, toC);
+        else
+            placed = placeRun(run, step, fromC, gate);
+        if (placed != null)
+        {
+            buildings.cancelPlacing();
+            return placed;
+        }
+        signs = waitSigns(kind, fromC, toC);
+        if (signs.isEmpty())
+            return null;    // nothing to feed: the server built it outright, or the next pass sees why not
+        return feedAll(kind, signs, anchor, anchorAt);
+    }
+
+    /** A planner ghost of the run, to find its signs again after the map origin moves. */
+    private static PlanningGhost anchorOf(WallTopology topo, WallTopology.Run run)
+    {
+        List<Coord> tiles = new ArrayList<>(run.inside);
+        tiles.add(run.a);
+        tiles.add(run.b);
+        for (Coord t : tiles)
+        {
+            WallTopology.Cell c = topo.cells.get(t);
+            if (c != null && !c.ghosts.isEmpty()) return ((GhostJob) c.ghosts.get(0).ref).ghost;
+        }
+        return null;
+    }
+
+    /** Right-click the post and pick {@code want} from its menu, until a placement cursor is up. */
+    private String openCursor(Gob post, String want) throws InterruptedException
+    {
+        buildings.cancelPlacing();
+        closeMenu();
+        NUtils.rclickGob(post);
+        long deadline = System.currentTimeMillis() + MENU_TIMEOUT_MS;
+        NUtils.addTask(new NTask()
+        {
+            @Override
+            public boolean check()
+            {
+                return menu() != null || gui.map.placing != null || System.currentTimeMillis() > deadline;
+            }
+        });
+        NFlowerMenu fm = menu();
+        if (fm != null)
+        {
+            List<String> names = new ArrayList<>();
+            for (NFlowerMenu.NPetal p : fm.nopts) names.add(p.name);
+            System.out.println("[WallBuilder] cornerpost menu: " + names);
+            NFlowerMenu.NPetal pick = pick(fm, want);
+            if (pick == null)
+            {
+                fm.nchoose(null);
+                NUtils.addTask(new NFlowerMenuIsClosed());
+                return L10n.get("wall.reason.no_option", want, String.join(", ", names));
+            }
+            System.out.println("[WallBuilder] picked: " + pick.name);
+            fm.nchoose(pick);
+            NUtils.addTask(new NFlowerMenuIsClosed());
+        } else if (gui.map.placing == null)
+        {
+            return L10n.get("wall.reason.no_menu");
+        }
+        return null;
+    }
+
+    /** The petal for {@code want} ("extend", "prepare gate", "build gate"); null when none fits. */
+    static NFlowerMenu.NPetal pick(NFlowerMenu fm, String want)
+    {
+        List<String> names = new ArrayList<>();
+        for (NFlowerMenu.NPetal p : fm.nopts) names.add(p.name);
+        int i = pickIndex(names, want);
+        return (i < 0) ? null : fm.nopts[i];
+    }
+
+    /** Index of the menu entry for {@code want}, or -1. Package-visible for tests. */
+    static int pickIndex(List<String> names, String want)
+    {
+        for (int pass = 0; pass < 2; pass++)
+        {
+            for (int i = 0; i < names.size(); i++)
+            {
+                String n = names.get(i).toLowerCase(Locale.ROOT);
+                boolean never = false;
+                for (String bad : NEVER) if (n.contains(bad)) never = true;
+                if (never) continue;
+                boolean gate = n.contains("gate");
+                switch (want)
+                {
+                    case "prepare gate":
+                        if (gate && n.contains("prepare")) return i;
+                        break;
+                    case "build gate":
+                        if (gate && !n.contains("prepare") && (pass == 1 || n.contains("build") || n.contains("make") || n.contains("construct")))
+                            return i;
+                        break;
+                    default:
+                        if (gate) break;
+                        if (pass == 0 && (n.contains("extend") || n.contains("wall") || n.contains("fence") || n.contains("continue")))
+                            return i;
+                        if (pass == 1 && (n.contains("build") || n.contains("place") || n.contains("cornerpost")))
+                            return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private NFlowerMenu menu()
+    {
+        return (NFlowerMenu) NUtils.getUI().findInRoot(NFlowerMenu.class);
+    }
+
+    private void closeMenu() throws InterruptedException
+    {
+        NFlowerMenu fm = menu();
+        if (fm != null)
+        {
+            fm.nchoose(null);
+            NUtils.addTask(new NFlowerMenuIsClosed());
+        }
+    }
+
+    /** The extend cursor's rules, read from the live {@code gfx/terobjs/arch/wallext} sprite. */
+    private static final class Ext
+    {
+        Coord2d sc;
+        int dirs, max, ang;
+
+        @Override
+        public String toString()
+        {
+            return "sc=" + sc + " dirs=" + dirs + " max=" + max + " ang=" + ang;
+        }
+    }
+
+    /** Waits for a placement cursor driven by Wallext; null when none comes. */
+    private MapView.Plob waitWallCursor() throws InterruptedException
+    {
+        MapView.Plob plob = buildings.waitPlob();
+        if (plob == null) return null;
+        long deadline = System.currentTimeMillis() + CURSOR_TIMEOUT_MS;
+        NUtils.addTask(new NTask()
+        {
+            @Override
+            public boolean check()
+            {
+                return isWallext(plob.adjust) || System.currentTimeMillis() > deadline;
+            }
+        });
+        return plob;
+    }
+
+    private static boolean isWallext(Object adjust)
+    {
+        return adjust != null && adjust.getClass().getSimpleName().equals(WALLEXT);
+    }
+
+    private static Ext readExt(Object adjust)
+    {
+        try
+        {
+            Class<?> c = adjust.getClass();
+            Ext e = new Ext();
+            e.sc = (Coord2d) field(c, "sc").get(adjust);
+            e.dirs = ((Number) field(c, "dirs").get(adjust)).intValue();
+            e.max = ((Number) field(c, "max").get(adjust)).intValue();
+            e.ang = ((Number) field(c, "ang").get(adjust)).intValue();
+            return e;
+        } catch (ReflectiveOperationException | ClassCastException ex)
+        {
+            return null;
+        }
+    }
+
+    private static Field field(Class<?> c, String name) throws NoSuchFieldException
+    {
+        Field f = c.getField(name);
+        f.setAccessible(true);
+        return f;
+    }
+
+    /** Wallext's direction bit for a unit step: 1 north, 2 east, 4 south, 8 west. */
+    static int dirBit(Coord step)
+    {
+        if (step.y < 0) return 1;
+        if (step.x > 0) return 2;
+        if (step.y > 0) return 4;
+        return 8;
+    }
+
+    /** Places the run (or a gate's far post) with the extend cursor. Null when sent. */
+    private String placeRun(WallTopology.Run run, WallTopology.Step step, Coord2d fromC, boolean gate) throws InterruptedException
+    {
+        MapView.Plob plob = waitWallCursor();
+        if (plob == null) return L10n.get("wall.reason.no_cursor");
+        if (!isWallext(plob.adjust))
+        {
+            System.out.println("[WallBuilder] cursor adjust: " + plob.adjust.getClass().getName());
+            return L10n.get("wall.reason.odd_cursor", plob.adjust.getClass().getSimpleName());
+        }
+        Ext ext = readExt(plob.adjust);
+        if (ext == null) return L10n.get("wall.reason.odd_cursor", WALLEXT);
+        System.out.println("[WallBuilder] wallext " + ext + " (from " + fromC + ", " + run.len + " tiles)");
+        Coord d = step.step();
+        if ((ext.dirs & dirBit(d)) == 0)
+            return L10n.get("wall.reason.closed_way");
+        int n = run.len;
+        if (n > ext.max)
+        {
+            if (gate) return L10n.get("wall.reason.too_long", ext.max);
+            n = ext.max;    // too long for one run: stop at a new post here and go on from it
+        }
+        Coord2d start = (ext.sc.dist(fromC) < 2) ? ext.sc : fromC;
+        Coord2d target = start.add(d.x * n * WallTopology.TILE, d.y * n * WallTopology.TILE);
+        double want = gate ? run.gatePart.angle : run.angle();
+        return aimAndPlace(plob, ext, start, target, want);
+    }
+
+    /**
+     * Places the cursor at {@code target} with the facing Wallext would give it there (its own rule:
+     * a fixed quarter turn, or ±90° off the run by the mouse's side), the one nearest {@code want}.
+     * Computed here rather than by calling the cursor's adjust, which touches the render tree.
+     */
+    private String aimAndPlace(MapView.Plob plob, Ext ext, Coord2d start, Coord2d target, double want)
+    {
+        double a;
+        if (ext.ang >= 0)
+        {
+            a = ext.ang * Math.PI / 2;
+        } else
+        {
+            double dir = start.angle(target);
+            double a1 = dir + Math.PI / 2, a2 = dir - Math.PI / 2;
+            a = (Math.abs(Utils.cangle(a1 - want)) <= Math.abs(Utils.cangle(a2 - want))) ? a1 : a2;
+        }
+        a = GhostConstruction.normAngle(a);
+        plob.move(target, a);
+        gui.ui.dropLastError();
+        gui.map.wdgmsg("place", target.floor(posres), (int) Math.round(a * 32768 / Math.PI), 1, 0);
+        return null;
+    }
+
+    /** "Build gate" was picked: place its cursor in the gap if the server sends one. Null when fine. */
+    private String placeGate(WallTopology.Run run, Coord2d fromC, Coord2d toC) throws InterruptedException
+    {
+        Coord2d gap = fromC.add(toC).div(2);
+        if (gui.map.placing == null)
+        {
+            // No cursor straight away: the gate's sign may simply appear.
+            long deadline = System.currentTimeMillis() + MENU_TIMEOUT_MS;
+            NUtils.addTask(new NTask()
+            {
+                @Override
+                public boolean check()
+                {
+                    return gui.map.placing != null || System.currentTimeMillis() > deadline;
+                }
+            });
+            if (gui.map.placing == null) return null;
+        }
+        MapView.Plob plob = buildings.waitPlob();
+        if (plob == null) return null;
+        System.out.println("[WallBuilder] gate cursor adjust: " + plob.adjust.getClass().getName());
+        if (isWallext(plob.adjust))
+        {
+            Ext ext = readExt(plob.adjust);
+            System.out.println("[WallBuilder] gate wallext " + ext);
+            if (ext == null) return L10n.get("wall.reason.odd_cursor", WALLEXT);
+            return aimAndPlace(plob, ext, (ext.sc.dist(fromC) < 2) ? ext.sc : fromC, gap, run.gatePart.angle);
+        }
+        double a = GhostConstruction.normAngle(run.gatePart.angle);
+        gui.ui.dropLastError();
+        gui.map.wdgmsg("place", gap.floor(posres), (int) Math.round(a * 32768 / Math.PI), 1, 0);
+        return null;
+    }
+
+    /** Waits until a sign of this wall shows up in the run (or the server says no). */
+    private List<Gob> waitSigns(Kind kind, Coord2d fromC, Coord2d toC) throws InterruptedException
+    {
+        final String[] error = {null};
+        long deadline = System.currentTimeMillis() + PLACE_TIMEOUT_MS;
+        NUtils.addTask(new NTask()
+        {
+            @Override
+            public boolean check()
+            {
+                String err = gui.ui.getLastError();
+                if (err != null) error[0] = err;
+                return error[0] != null || !signsIn(kind, fromC, toC).isEmpty() || System.currentTimeMillis() > deadline;
+            }
+        });
+        List<Gob> signs = signsIn(kind, fromC, toC);
+        if (signs.isEmpty())
+        {
+            buildings.cancelPlacing();
+            System.out.println("[WallBuilder] no sign after placing" + (error[0] != null ? ": " + error[0] : ""));
+        }
+        return signs;
+    }
+
+    /** Construction signs of this wall kind inside the run's box, nearest the player first. */
+    private List<Gob> signsIn(Kind kind, Coord2d fromC, Coord2d toC)
+    {
+        double pad = WallTopology.TILE * 0.75;
+        double x0 = Math.min(fromC.x, toC.x) - pad, x1 = Math.max(fromC.x, toC.x) + pad;
+        double y0 = Math.min(fromC.y, toC.y) - pad, y1 = Math.max(fromC.y, toC.y) + pad;
+        List<Gob> out = new ArrayList<>();
+        synchronized (gui.ui.sess.glob.oc)
+        {
+            for (Gob gob : gui.ui.sess.glob.oc)
+            {
+                if (gob.id <= 0 || !GhostConstruction.isSign(gob)) continue;
+                if (gob.rc.x < x0 || gob.rc.x > x1 || gob.rc.y < y0 || gob.rc.y > y1) continue;
+                String target = GhostConstruction.signTarget(gob);
+                if (target != null && WallKinds.kindOf(target) != kind) continue;
+                out.add(gob);
+            }
+        }
+        Gob player = NUtils.player();
+        if (player != null) out.sort(Comparator.comparingDouble(g -> g.rc.dist(player.rc)));
+        return out;
+    }
+
+    /** Feeds every sign until it stands; null when all did, else why one didn't. */
+    private String feedAll(Kind kind, List<Gob> signs, PlanningGhost anchor, Coord2d anchorAt)
+            throws InterruptedException, GhostConstruction.FatalException
+    {
+        for (Gob sign : signs)
+        {
+            String target = GhostConstruction.signTarget(sign);
+            System.out.println("[WallBuilder] feeding sign at " + sign.rc + " -> " + target);
+            Coord2d off = sign.rc.sub(anchorAt);
+            SignFeeder.Outcome o = feeder.feed(new SignFeeder.Spot()
+            {
+                @Override
+                public Coord2d pos()
+                {
+                    Coord2d a = plan.worldPosOf(anchor);
+                    return (a == null) ? null : a.add(off);
+                }
+
+                @Override
+                public boolean goBack() throws InterruptedException
+                {
+                    return buildings.goTo(anchor);
+                }
+            }, null, null);
+            if (!o.built) return o.reason;
+        }
+        return null;
+    }
+
+    /** A real object (not this wall, not the player) on a tile the step will build. */
+    private Gob blocker(Kind kind, WallTopology.Run run, boolean gateOnly)
+    {
+        List<Coord> tiles = new ArrayList<>(run.inside);
+        if (!gateOnly)
+        {
+            if (!run.aBuilt) tiles.add(run.a);
+            if (!run.bBuilt) tiles.add(run.b);
+        }
+        Gob player = NUtils.player();
+        synchronized (gui.ui.sess.glob.oc)
+        {
+            for (Gob gob : gui.ui.sess.glob.oc)
+            {
+                if (gob instanceof OCache.Virtual || gob instanceof MapView.Plob || gob.id <= 0) continue;
+                if (player != null && gob.id == player.id) continue;
+                if (gob.getattr(GhostAlpha.class) != null || gob.getattr(Following.class) != null) continue;
+                if (gob.ngob == null || gob.ngob.hitBox == null || gob.ngob.name == null) continue;
+                if (WallKinds.kindOf(gob.ngob.name) == kind || GhostConstruction.isSign(gob)) continue;
+                NHitBoxD box = new NHitBoxD(gob);
+                for (Coord t : tiles)
+                {
+                    Coord2d c = WallTopology.centre(t);
+                    NHitBoxD tile = new NHitBoxD(c.sub(4, 4), c.add(4, 4));
+                    if (box.intersects(tile, false)) return gob;
+                }
+            }
+        }
+        return null;
+    }
+}

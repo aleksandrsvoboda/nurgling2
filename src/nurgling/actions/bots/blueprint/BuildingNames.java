@@ -197,6 +197,14 @@ public final class BuildingNames
         names.put("gfx/terobjs/winepress", List.of("Extraction Press"));
         names.put("gfx/terobjs/gemwheel", List.of("Gemcutter's Wheel"));
         names.put("gfx/terobjs/loom", List.of("Loom"));
+        // Wall pieces placed from a standing cornerpost: no button of their own, but buildable from the planner.
+        for (nurgling.planning.walls.WallKinds.Kind k : nurgling.planning.walls.WallKinds.all())
+        {
+            names.put(k.seg, List.of(k.pieceName(nurgling.planning.walls.WallKinds.Piece.SEG)));
+            names.put(k.gate, List.of(k.pieceName(nurgling.planning.walls.WallKinds.Piece.GATE)));
+            if (k.bigGate != null)
+                names.put(k.bigGate, List.of(k.pieceName(nurgling.planning.walls.WallKinds.Piece.BIGGATE)));
+        }
         names.put("gfx/terobjs/meatgrinder", List.of("Meatgrinder"));
         names.put("gfx/terobjs/potterswheel", List.of("Potter's Wheel"));
         names.put("gfx/terobjs/ropewalk", List.of("Rope Walk"));
