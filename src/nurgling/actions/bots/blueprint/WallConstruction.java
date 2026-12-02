@@ -39,6 +39,8 @@ final class WallConstruction
     private static final String WALLEXT = "Wallext";
     /** The cursor for a cornerpost some tiles off another one (Prepare for gate): gfx/terobjs/arch/cpext. */
     private static final String CORNEREXT = "Cornerext";
+    /** "Build gate": the gate's facing only, at a fixed spot: ui/plob-dir. */
+    private static final String DIRPLOB = "Dirplob";
     private static final long MENU_TIMEOUT_MS = 3000;
     private static final long CURSOR_TIMEOUT_MS = 5000;
     private static final long PLACE_TIMEOUT_MS = 10000;
@@ -415,7 +417,9 @@ final class WallConstruction
         // Extend and Prepare for gate: the server walks the character from where it stands to the new
         // sign; starting on the far side of the post it snags on the post, and standing on the run
         // makes "That site is occupied". Stand beside the run's first cell, either side.
-        boolean beside = want.equals("extend") || want.equals("prepare gate");
+        // Build gate too: beside the gap's middle, on the inside, out of the gate's swing.
+        boolean beside = want.equals("extend") || want.equals("prepare gate") || buildGate;
+        Coord2d outward = outward(topo, run, fromC.add(toC).div(2));
         boolean walked;
         Coord2d goal;
         if (onCell)
@@ -424,8 +428,10 @@ final class WallConstruction
             walked = new PathFinder(goal).run(gui).IsSuccess();
         } else if (beside)
         {
-            Coord first = srcTile.add(d);
+            Coord first = buildGate ? run.inside.get(run.inside.size() / 2) : srcTile.add(d);
             Coord side = Coord.of(-d.y, d.x);
+            if (buildGate && side.x * outward.x + side.y * outward.y > 0)
+                side = side.inv();
             goal = WallTopology.centre(first.add(side));
             walked = new PathFinder(goal).run(gui).IsSuccess();
             if (!walked)
@@ -453,7 +459,7 @@ final class WallConstruction
         if (onCell)
             placed = placePost(kind, srcC, toC);
         else
-            placed = buildGate ? placeGate(run, fromC, toC) : placeLine(run, step, srcC, d, tiles, want);
+            placed = buildGate ? placeGate(run, fromC, toC, outward) : placeLine(run, step, srcC, d, tiles, want);
         if (placed != null)
         {
             buildings.cancelPlacing();
@@ -1013,7 +1019,7 @@ final class WallConstruction
     }
 
     /** "Build gate" was picked: place its cursor in the gap if the server sends one. Null when fine. */
-    private String placeGate(WallTopology.Run run, Coord2d fromC, Coord2d toC) throws InterruptedException
+    private String placeGate(WallTopology.Run run, Coord2d fromC, Coord2d toC, Coord2d outward) throws InterruptedException
     {
         Coord2d gap = fromC.add(toC).div(2);
         if (gui.map.placing == null)
@@ -1033,6 +1039,8 @@ final class WallConstruction
         MapView.Plob plob = buildings.waitPlob();
         if (plob == null) return null;
         System.out.println("[WallBuilder] gate cursor adjust: " + plob.adjust.getClass().getName());
+        if (plob.adjust.getClass().getSimpleName().equals(DIRPLOB))
+            return placeDirplob(plob, outward, run.gatePart.angle);
         if (isWallext(plob.adjust))
         {
             Ext ext = readExt(plob.adjust);
@@ -1044,6 +1052,73 @@ final class WallConstruction
         gui.ui.dropLastError();
         gui.map.wdgmsg("place", gap.floor(posres), (int) Math.round(a * 32768 / Math.PI), 1, 0);
         return null;
+    }
+
+    /**
+     * "Build gate" hands out {@code ui/plob-dir} (Dirplob): the position is fixed at its {@code sc}
+     * (the gap), and only the facing is picked, from {@code dirs} (bit k = angle (k-1)·90°). The bot
+     * picks the facing nearest {@code outward} (gates should swing out), else the planned angle.
+     */
+    private String placeDirplob(MapView.Plob plob, Coord2d outward, double planned)
+    {
+        Coord2d sc;
+        int dirs;
+        try
+        {
+            Class<?> c = plob.adjust.getClass();
+            sc = (Coord2d) field(c, "sc").get(plob.adjust);
+            dirs = ((Number) field(c, "dirs").get(plob.adjust)).intValue();
+        } catch (ReflectiveOperationException | ClassCastException ex)
+        {
+            return L10n.get("wall.reason.odd_cursor", DIRPLOB);
+        }
+        double want = (outward.x == 0 && outward.y == 0) ? planned : Math.atan2(outward.y, outward.x);
+        double best = Double.NaN, bestD = Double.MAX_VALUE;
+        for (int k = 0; k < 4; k++)
+        {
+            if ((dirs & (1 << k)) == 0) continue;
+            double a = (k - 1) * Math.PI / 2;
+            double dd = Math.abs(Utils.cangle(a - want));
+            if (dd < bestD)
+            {
+                bestD = dd;
+                best = a;
+            }
+        }
+        if (Double.isNaN(best)) return L10n.get("wall.reason.closed_way");
+        double a = GhostConstruction.normAngle(best);
+        System.out.println("[WallBuilder] gate dirplob sc=" + sc + " dirs=" + dirs + ", outward " + outward + " -> facing "
+                + String.format("%.0f", Math.toDegrees(a)) + "°");
+        placedAt = sc;
+        plob.move(sc, a);
+        gui.ui.dropLastError();
+        gui.map.wdgmsg("place", sc.floor(posres), (int) Math.round(a * 32768 / Math.PI), 1, 0);
+        return null;
+    }
+
+    /**
+     * Unit vector from the middle of the wall's posts to {@code at}, snapped to N/S/E/W: which way
+     * is out of the enclosure there. Zero when it can't tell.
+     */
+    private static Coord2d outward(WallTopology topo, WallTopology.Run run, Coord2d at)
+    {
+        // This wall's posts only: other fences of the kind may stand nearby.
+        Set<Coord> posts = new HashSet<>();
+        for (WallTopology.Component comp : topo.components)
+            if (comp.posts.contains(run.a)) posts.addAll(comp.posts);
+        double sx = 0, sy = 0;
+        int n = 0;
+        for (Coord t : posts)
+        {
+            Coord2d p = WallTopology.centre(t);
+            sx += p.x;
+            sy += p.y;
+            n++;
+        }
+        if (n < 3) return Coord2d.z;
+        double dx = at.x - sx / n, dy = at.y - sy / n;
+        if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) return Coord2d.z;
+        return (Math.abs(dx) > Math.abs(dy)) ? Coord2d.of(Math.signum(dx), 0) : Coord2d.of(0, Math.signum(dy));
     }
 
     /** Waits until a sign of this wall shows up in the run (or the server says no). */
