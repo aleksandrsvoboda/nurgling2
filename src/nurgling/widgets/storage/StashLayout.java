@@ -177,6 +177,7 @@ public final class StashLayout {
                 if (d != null)
                     for (int i = 0; i < d.length(); i++)
                         layout.dismissedPresets.add(d.getString(i));
+                layout.addMissingCategoryTabs();
                 return layout;
             } catch (JSONException e) {
                 System.err.println("[StashLayout] failed to parse " + layout.path + ": " + e.getMessage());
@@ -201,6 +202,25 @@ public final class StashLayout {
         } catch (IOException e) {
             System.err.println("[StashLayout] save failed: " + e.getMessage());
         }
+    }
+
+    /**
+     * A category added after the layout was saved has no tab, so its items would show nowhere: give
+     * it its shipped preset, or an auto tab when there is none or the user deleted it.
+     */
+    private void addMissingCategoryTabs() {
+        Set<String> covered = new HashSet<>();
+        for (Tab t : tabs)
+            if (t.autoFill != null)
+                covered.add(t.autoFill);
+        List<Tab> add = new ArrayList<>();
+        for (Tab p : presets()) {
+            if (p.autoFill != null && !covered.contains(p.autoFill)
+                    && !dismissedPresets.contains(p.preset.split("@")[0]))
+                add.add(p);
+        }
+        addPresets(add);
+        addMissingAutoTabs();
     }
 
     /** One auto tab for every category no tab auto-fills yet, so every stored item has a home. */
