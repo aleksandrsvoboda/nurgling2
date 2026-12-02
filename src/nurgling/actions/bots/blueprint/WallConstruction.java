@@ -37,6 +37,8 @@ import static haven.OCache.posres;
 final class WallConstruction
 {
     private static final String WALLEXT = "Wallext";
+    /** The cursor for a cornerpost some tiles off another one (Prepare for gate): gfx/terobjs/arch/cpext. */
+    private static final String CORNEREXT = "Cornerext";
     private static final long MENU_TIMEOUT_MS = 3000;
     private static final long CURSOR_TIMEOUT_MS = 5000;
     private static final long PLACE_TIMEOUT_MS = 10000;
@@ -910,6 +912,8 @@ final class WallConstruction
         if (plob == null) return L10n.get("wall.reason.no_cursor");
         Coord2d exact = srcC.add(d.x * tiles * WallTopology.TILE, d.y * tiles * WallTopology.TILE);
         double angle = run.type == WallTopology.RunType.GATE ? run.gatePart.angle : run.angle();
+        if (plob.adjust != null && plob.adjust.getClass().getSimpleName().equals(CORNEREXT))
+            return placeCornerext(plob, srcC, d, tiles, want);
         if (!isWallext(plob.adjust))
         {
             System.out.println("[WallBuilder] " + want + " cursor: " + plob.adjust.getClass().getName()
@@ -946,6 +950,42 @@ final class WallConstruction
         placedAt = target;
         placedTiles = n;
         return aimAndPlace(plob, ext, start, target, angle);
+    }
+
+    /**
+     * Places a cornerpost {@code tiles} tiles from {@code srcC} with the server's
+     * {@code gfx/terobjs/arch/cpext} cursor (Prepare for gate). Its sprite data: the start post
+     * {@code sc}, open directions {@code dirs} (bit k = angle (k-1)·90°, the same bits as Wallext) and
+     * allowed distances {@code gaps} (bit g = g+1 tiles). It always faces 0.
+     */
+    private String placeCornerext(MapView.Plob plob, Coord2d srcC, Coord d, int tiles, String want)
+    {
+        Coord2d sc;
+        int dirs, gaps;
+        try
+        {
+            Class<?> c = plob.adjust.getClass();
+            sc = (Coord2d) field(c, "sc").get(plob.adjust);
+            dirs = ((Number) field(c, "dirs").get(plob.adjust)).intValue();
+            gaps = ((Number) field(c, "gaps").get(plob.adjust)).intValue();
+        } catch (ReflectiveOperationException | ClassCastException ex)
+        {
+            return L10n.get("wall.reason.odd_cursor", CORNEREXT);
+        }
+        System.out.println("[WallBuilder] " + want + " cornerext sc=" + sc + " dirs=" + dirs + " gaps=" + Integer.toBinaryString(gaps)
+                + " (from " + srcC + ", " + tiles + " tiles)");
+        if ((dirs & dirBit(d)) == 0)
+            return L10n.get("wall.reason.closed_way");
+        if (tiles < 1 || tiles > 8 || (gaps & (1 << (tiles - 1))) == 0)
+            return L10n.get("wall.reason.gap_not_allowed", tiles);
+        Coord2d start = (sc.dist(srcC) < 2) ? sc : srcC;
+        Coord2d target = start.add(d.x * tiles * WallTopology.TILE, d.y * tiles * WallTopology.TILE);
+        placedAt = target;
+        placedTiles = tiles;
+        plob.move(target, 0);
+        gui.ui.dropLastError();
+        gui.map.wdgmsg("place", target.floor(posres), 0, 1, 0);
+        return null;
     }
 
     /**
