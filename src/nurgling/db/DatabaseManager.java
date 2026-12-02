@@ -784,6 +784,15 @@ public class DatabaseManager {
     }
 
     /**
+     * The database is on and was set up, whether or not a pooled connection is free right now.
+     * {@link #isReady()} also says false while every pooled connection is borrowed, so a caller
+     * that skips its write on false loses that write whenever the pool is busy.
+     */
+    public boolean isEnabled() {
+        return initialized && !shutdown && connectionPoolManager != null;
+    }
+
+    /**
      * Check if database is ready
      */
     public boolean isReady() {
@@ -922,6 +931,8 @@ public class DatabaseManager {
      * Shutdown database manager and release all resources
      */
     public synchronized void shutdown() {
+        // Planner writes are queued on their own thread; let them land before the pool closes.
+        if (planningService != null) planningService.flushWrites(10000);
         shutdown = true;
         
         // Shutdown services first

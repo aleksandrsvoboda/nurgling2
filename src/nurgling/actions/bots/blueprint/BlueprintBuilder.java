@@ -14,6 +14,7 @@ import nurgling.i18n.L10n;
 import nurgling.navigation.ChunkNavManager;
 import nurgling.planning.PlanningGhost;
 import nurgling.planning.PlanningLayerManager;
+import nurgling.planning.walls.WallKinds;
 import nurgling.tasks.WaitCheckable;
 import nurgling.widgets.bots.BlueprintBuilderReport;
 import nurgling.widgets.bots.BlueprintBuilderWindow;
@@ -31,6 +32,9 @@ import java.util.Map;
  * materials (several buildings' worth per trip), places and finishes the sign, and removes the
  * ghost from the plan once the building stands. Ghosts it can't build stay in the plan and are
  * listed with the reason in the report, so running it again resumes where it stopped.
+ * <p>
+ * Walls, palisades and fences are built after the buildings by {@link WallConstruction}: they grow
+ * run by run from standing cornerposts instead of being placed from the Build button.
  */
 public class BlueprintBuilder implements Action
 {
@@ -108,17 +112,25 @@ public class BlueprintBuilder implements Action
         }
 
         List<GhostJob> jobs = new ArrayList<>();
+        List<GhostJob> buildingJobs = new ArrayList<>();
+        List<GhostJob> wallJobs = new ArrayList<>();
         for (PlanningGhost g : ghosts)
-            jobs.add(new GhostJob(g, plan.layerNameOf(g.id)));
+        {
+            GhostJob job = new GhostJob(g, plan.layerNameOf(g.id));
+            jobs.add(job);
+            // Walls grow from standing cornerposts, not from the Build button: their own path.
+            (WallKinds.isWall(g.resName) ? wallJobs : buildingJobs).add(job);
+        }
 
         NContext context = new NContext(gui);
         MaterialFetcher fetcher = new MaterialFetcher(context);
         GhostConstruction construction = new GhostConstruction(gui, plan, fetcher);
+        final boolean removeGhosts = removeBuilt;
         String fatal = null;
         int done = 0;
         try
         {
-            for (List<GhostJob> group : order(gui, jobs))
+            for (List<GhostJob> group : order(gui, buildingJobs))
             {
                 prefetch(gui, fetcher, stillToBuild(gui, plan, group));
                 for (GhostJob job : group)
@@ -139,8 +151,7 @@ public class BlueprintBuilder implements Action
                         gui.msg(L10n.get("bbuilder.done.skipped", job.typeName(), done, jobs.size(), job.reason));
                     if (job.status == GhostJob.Status.BUILT || job.status == GhostJob.Status.ALREADY_BUILT)
                     {
-                        if (removeBuilt && plan.removeGhost(job.ghost) && gui.basePlanner != null)
-                            gui.basePlanner.refresh();
+                        removeIfBuilt(gui, plan, job, removeGhosts);
                     } else if (stopOnProblem)
                     {
                         fatal = L10n.get("bbuilder.stopped_at", job.typeName(), job.reason);
@@ -148,6 +159,17 @@ public class BlueprintBuilder implements Action
                     }
                 }
                 if (fatal != null) break;
+            }
+            if (fatal == null && !wallJobs.isEmpty())
+            {
+                final boolean stop = stopOnProblem;
+                final String[] problem = {null};
+                new WallConstruction(gui, plan, fetcher, construction, stop).build(wallJobs, job -> {
+                    removeIfBuilt(gui, plan, job, removeGhosts);
+                    if (job.status == GhostJob.Status.SKIPPED && stop && problem[0] == null)
+                        problem[0] = L10n.get("bbuilder.stopped_at", job.typeName(), job.reason);
+                });
+                fatal = problem[0];
             }
         } catch (GhostConstruction.FatalException e)
         {
@@ -162,6 +184,15 @@ public class BlueprintBuilder implements Action
             new FreeInventory2(context).run(gui);
         gui.add(new BlueprintBuilderReport(jobs, fatal), UI.scale(new Coord(200, 120)));
         return (fatal == null) ? Results.SUCCESS() : Results.ERROR(fatal);
+    }
+
+    private static void removeIfBuilt(NGameUI gui, PlanningLayerManager plan, GhostJob job, boolean removeBuilt)
+    {
+        if (job.status != GhostJob.Status.BUILT && job.status != GhostJob.Status.ALREADY_BUILT) return;
+        if (removeBuilt)
+            System.out.println("[BlueprintBuilder] " + job.status + ": removing ghost " + job.ghost.resName + " " + job.ghost.id);
+        if (removeBuilt && plan.removeGhost(job.ghost) && gui.basePlanner != null)
+            gui.basePlanner.refresh();
     }
 
     /**

@@ -6,25 +6,19 @@ import nurgling.GhostAlpha;
 import nurgling.NGameUI;
 import nurgling.NGob;
 import nurgling.NHitBox;
-import nurgling.NISBox;
 import nurgling.NMapView;
 import nurgling.NUtils;
 import nurgling.i18n.L10n;
 import nurgling.actions.PathFinder;
-import nurgling.actions.RestoreResources;
 import nurgling.navigation.ChunkNavManager;
 import nurgling.navigation.ChunkPath;
 import nurgling.pf.NHitBoxD;
 import nurgling.planning.PlanningGhost;
 import nurgling.planning.PlanningLayerManager;
 import nurgling.tasks.NTask;
-import nurgling.tasks.WaitBuildState;
 import nurgling.widgets.NBasePlannerWidget;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 import static haven.OCache.posres;
 
@@ -32,8 +26,8 @@ import static haven.OCache.posres;
  * Builds one planner ghost: walk there, look at the spot, place the sign with the verified menu
  * button, then feed the construction window until the building stands.
  * <p>
- * Derived from {@link nurgling.actions.Build} (plob race guard, finish-sign loop, Build/drink
- * cycle) but keyed by the ghost instead of a hand-written recipe: the button comes from
+ * Derived from {@link nurgling.actions.Build} (plob race guard; the finish-sign loop, Build/drink
+ * cycle, lives in {@link SignFeeder}) but keyed by the ghost instead of a hand-written recipe: the button comes from
  * {@link BuildPaginae}, the materials from the construction window itself. Unlike Build it
  * never waits blindly: a refused placement, a missing material or a sign that stops progressing
  * becomes a skip with a reason.
@@ -52,24 +46,22 @@ final class GhostConstruction
     private static final long PLOB_TIMEOUT_MS = 5000;
     private static final long PLACE_TIMEOUT_MS = 10000;
     private static final long WINDOW_TIMEOUT_MS = 5000;
-    private static final long PROG_TIMEOUT_MS = 2000;
-    private static final int MAX_STALLS = 3;
 
     private final NGameUI gui;
     private final PlanningLayerManager plan;
-    private final MaterialFetcher fetcher;
+    private final SignFeeder feeder;
 
     GhostConstruction(NGameUI gui, PlanningLayerManager plan, MaterialFetcher fetcher)
     {
         this.gui = gui;
         this.plan = plan;
-        this.fetcher = fetcher;
+        this.feeder = new SignFeeder(gui, fetcher);
     }
 
     void build(GhostJob job) throws InterruptedException, FatalException
     {
         PlanningGhost g = job.ghost;
-        closeConstructionWindow();
+        feeder.closeConstructionWindow();
         // A building already standing on a loaded ghost needs no walk.
         Coord2d pos = plan.worldPosOf(g);
         Gob there = (pos == null) ? null : realGobAt(pos);
@@ -116,7 +108,7 @@ final class GhostConstruction
      * Walk until the ghost's grid is loaded and its spot locally reachable. A spot already
      * holding a sign counts as reached: the sign is approached by its own path later.
      */
-    private boolean goTo(PlanningGhost g) throws InterruptedException
+    boolean goTo(PlanningGhost g) throws InterruptedException
     {
         Coord2d wp = plan.worldPosOf(g);
         if (near(wp) && (PathFinder.isAvailable(wp) || realGobAt(wp) != null))
@@ -127,6 +119,11 @@ final class GhostConstruction
             ChunkPath path = planNear(nav, g);
             if (path != null)
                 nav.navigateWithPath(path, null, gui);
+            else
+                System.out.println("[BlueprintBuilder] nav: no chunk path to " + g.resName + " (grid " + g.gridId + ")");
+        } else
+        {
+            System.out.println("[BlueprintBuilder] nav: chunk navigation not ready");
         }
         return near(plan.worldPosOf(g));
     }
@@ -161,13 +158,6 @@ final class GhostConstruction
     {
         Gob player = NUtils.player();
         return wp != null && player != null && wp.dist(player.rc) < NEAR;
-    }
-
-    private boolean approach(Gob target) throws InterruptedException
-    {
-        PathFinder pf = new PathFinder(target);
-        pf.isHardMode = true;
-        return pf.run(gui).IsSuccess();
     }
 
     /* ---------------- placement ---------------- */
@@ -253,7 +243,7 @@ final class GhostConstruction
         return true;
     }
 
-    private MapView.Plob waitPlob() throws InterruptedException
+    MapView.Plob waitPlob() throws InterruptedException
     {
         long deadline = System.currentTimeMillis() + PLOB_TIMEOUT_MS;
         for (int attempt = 0; attempt < 3; attempt++)
@@ -277,6 +267,12 @@ final class GhostConstruction
         return null;
     }
 
+    /** The placement cursor's resource name, or null while it loads. */
+    static String plobResName(MapView.Plob p)
+    {
+        return plobRes(p);
+    }
+
     private static String plobRes(MapView.Plob p)
     {
         ResDrawable rd = p.getattr(ResDrawable.class);
@@ -289,7 +285,7 @@ final class GhostConstruction
         }
     }
 
-    private void cancelPlacing()
+    void cancelPlacing()
     {
         if (gui.map.placing != null)
             gui.map.uimsg("unplace");
@@ -300,129 +296,24 @@ final class GhostConstruction
     private void finish(GhostJob job) throws InterruptedException, FatalException
     {
         PlanningGhost g = job.ghost;
-        String lastProgress = null;
-        int stalls = 0;
-        while (true)
-        {
-            // Re-resolved every pass: trips for materials or water can move the map origin.
-            Coord2d pos = plan.worldPosOf(g);
-            if (pos == null)
-            {
-                job.skip(L10n.get("bbuilder.reason.not_loaded"));
-                return;
-            }
-            Gob sign = realGobAt(pos);
-            if (sign == null)
-                sign = waitAnyGobAt(pos);
-            if (sign == null || !isSign(sign))
-            {
-                if (sign != null && g.resName.equals(sign.ngob.name))
-                    job.status = GhostJob.Status.BUILT;
-                else
-                    job.skip(L10n.get("bbuilder.reason.sign_gone"));
-                return;
-            }
-            Window wnd = openWindow(sign);
-            if (wnd == null)
-            {
-                job.skip(L10n.get("bbuilder.reason.cant_open"));
-                return;
-            }
-            Map<String, int[]> slots = readSlots(wnd);
-            if (slots == null)
-            {
-                job.skip(L10n.get("bbuilder.reason.cant_read"));
-                return;
-            }
-            Map<String, Integer> required = new LinkedHashMap<>();
-            Map<String, Integer> missing = new LinkedHashMap<>();
-            boolean carrying = false;
-            for (Map.Entry<String, int[]> e : slots.entrySet())
-            {
-                int in = e.getValue()[0], free = e.getValue()[1];
-                if (in < 0 || free < 0) continue;
-                required.put(e.getKey(), in + free);
-                if (free > 0)
-                {
-                    missing.put(e.getKey(), free);
-                    if (MaterialFetcher.countInInventory(gui, e.getKey()) > 0) carrying = true;
-                }
-            }
-            BuildRecipes.rememberFromWindow(g.resName, required);
-
-            if (!missing.isEmpty() && !carrying)
-            {
-                List<String> empty = fetcher.fetch(gui, missing);
-                if (empty.size() == missing.size())
-                {
-                    job.skip(gui.getInventory().getFreeSpace() == 0 || fetcher.noRoom().containsAll(empty)
-                            ? L10n.get("bbuilder.reason.inventory_full")
-                            : L10n.get("bbuilder.reason.no_material", String.join(", ", empty)));
-                    return;
-                }
-                if (!goTo(g))
-                {
-                    job.skip(L10n.get("bbuilder.reason.unreachable_after"));
-                    return;
-                }
-                continue;
-            }
-
-            StringBuilder progress = new StringBuilder();
-            for (Map.Entry<String, int[]> e : slots.entrySet())
-                progress.append(e.getKey()).append('=').append(e.getValue()[0]).append('/').append(e.getValue()[1]).append(';');
-            progress.append(signDone(sign));
-            if (progress.toString().equals(lastProgress))
-            {
-                if (++stalls >= MAX_STALLS)
-                {
-                    job.skip(L10n.get("bbuilder.reason.no_progress"));
-                    return;
-                }
-            } else
-            {
-                stalls = 0;
-                lastProgress = progress.toString();
-            }
-
-            NUtils.startBuild(wnd);
-            long deadline = System.currentTimeMillis() + PROG_TIMEOUT_MS;
-            NUtils.addTask(new NTask()
-            {
-                @Override
-                public boolean check()
-                {
-                    return gui.prog != null || System.currentTimeMillis() > deadline;
-                }
-            });
-            WaitBuildState wbs = new WaitBuildState();
-            NUtils.addTask(wbs);
-            if (wbs.getState() == WaitBuildState.State.TIMEFORDRINK || wbs.getState() == WaitBuildState.State.DANGER)
-            {
-                if (!new RestoreResources().run(gui).IsSuccess())
-                    throw new FatalException(L10n.get("bbuilder.fatal.restore"));
-                if (!goTo(g))
-                {
-                    job.skip(L10n.get("bbuilder.reason.unreachable_after"));
-                    return;
-                }
-            }
-        }
-    }
-
-    /** The sign is removed and the building added in separate updates: wait for the second. */
-    private Gob waitAnyGobAt(Coord2d pos) throws InterruptedException
-    {
-        long deadline = System.currentTimeMillis() + WINDOW_TIMEOUT_MS;
-        NUtils.addTask(new NTask()
+        SignFeeder.Outcome o = feeder.feed(new SignFeeder.Spot()
         {
             @Override
-            public boolean check()
+            public Coord2d pos()
             {
-                return realGobAt(pos) != null || System.currentTimeMillis() > deadline;
+                return plan.worldPosOf(g);
             }
-        });
-        return realGobAt(pos);
+
+            @Override
+            public boolean goBack() throws InterruptedException
+            {
+                return goTo(g);
+            }
+        }, g.resName, g.resName);
+        if (o.built)
+            job.status = GhostJob.Status.BUILT;
+        else
+            job.skip(o.reason);
     }
 
     /** {@link #signTarget}, waiting while the sign's sprite or target resource is still loading. */
@@ -438,91 +329,6 @@ final class GhostConstruction
             }
         });
         return signTarget(sign);
-    }
-
-    private void closeConstructionWindow()
-    {
-        Window wnd = constructionWindow();
-        if (wnd != null)
-            wnd.wdgmsg("close");
-    }
-
-    /** The construction window for {@code sign}, opening it when needed. */
-    private Window openWindow(Gob sign) throws InterruptedException
-    {
-        Window wnd = constructionWindow();
-        if (wnd != null)
-            return wnd;
-        if (!approach(sign))
-            return null;
-        NUtils.rclickGob(sign);
-        long deadline = System.currentTimeMillis() + WINDOW_TIMEOUT_MS;
-        NUtils.addTask(new NTask()
-        {
-            @Override
-            public boolean check()
-            {
-                return constructionWindow() != null || System.currentTimeMillis() > deadline;
-            }
-        });
-        return constructionWindow();
-    }
-
-    /** An open window with a "Build" button and material boxes. */
-    private Window constructionWindow()
-    {
-        for (Widget w = gui.lchild; w != null; w = w.prev)
-        {
-            if (!(w instanceof Window)) continue;
-            boolean build = false;
-            for (Widget c = w.lchild; c != null; c = c.prev)
-                if (c instanceof Button && ((Button) c).text != null && "Build".equals(((Button) c).text.text)) build = true;
-            if (build && !boxes(w).isEmpty()) return (Window) w;
-        }
-        return null;
-    }
-
-    private static List<NISBox> boxes(Widget root)
-    {
-        List<NISBox> out = new ArrayList<>();
-        for (Widget c = root.child; c != null; c = c.next)
-        {
-            if (c instanceof NISBox) out.add((NISBox) c);
-            else out.addAll(boxes(c));
-        }
-        return out;
-    }
-
-    /** Material name to {in sign, still needed}; -1 where unreadable. Null while resources load. */
-    private Map<String, int[]> readSlots(Window wnd) throws InterruptedException
-    {
-        final Map<String, int[]> out = new LinkedHashMap<>();
-        long deadline = System.currentTimeMillis() + WINDOW_TIMEOUT_MS;
-        final boolean[] ok = {false};
-        NUtils.addTask(new NTask()
-        {
-            @Override
-            public boolean check()
-            {
-                out.clear();
-                try
-                {
-                    for (NISBox box : boxes(wnd))
-                    {
-                        Resource res = box.itemres.get();
-                        Resource.Tooltip tt = res.layer(Resource.tooltip);
-                        String name = (tt != null) ? tt.t : NBasePlannerWidget.shortName(res.name);
-                        out.put(name, new int[]{box.calcCount(), box.calcFreeSpace()});
-                    }
-                    ok[0] = true;
-                    return true;
-                } catch (Loading l)
-                {
-                    return System.currentTimeMillis() > deadline;
-                }
-            }
-        });
-        return ok[0] ? out : null;
     }
 
     /* ---------------- spot inspection ---------------- */
@@ -593,12 +399,6 @@ final class GhostConstruction
         {
             return null;
         }
-    }
-
-    private static float signDone(Gob sign)
-    {
-        ResDrawable rd = sign.getattr(ResDrawable.class);
-        return (rd != null && rd.spr instanceof Consobj) ? ((Consobj) rd.spr).done : -1;
     }
 
     /** NHitBoxD.move_ortho switches on quarter turns; a negative angle hits no case. */

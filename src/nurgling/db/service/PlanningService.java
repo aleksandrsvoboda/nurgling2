@@ -39,6 +39,16 @@ public class PlanningService {
     private static final int MAX_OCC_RETRIES = 4;
 
     private final DatabaseManager databaseManager;
+    /**
+     * Every planner write goes through this one thread, in the order it was asked for: a burst
+     * (a wall click is dozens of ghosts) waits its turn instead of fighting the other syncs for
+     * the pool's few connections, and a layer's row is always written before its ghosts.
+     */
+    private final java.util.concurrent.ExecutorService writer = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "Planning-Writer");
+        t.setDaemon(true);
+        return t;
+    });
     private final PlanningFolderDao folderDao;
     private final PlanningLayerDao layerDao;
     private final PlanningGhostDao ghostDao;
@@ -136,7 +146,10 @@ public class PlanningService {
     public void saveLayer(PlanningLayer layer, String profile) throws SQLException {
         if (layer == null || profile == null) return;
         Set<PlanningFieldGroup> dirty = PlanningMerger.localDirtyGroups(layer);
-        if (dirty.isEmpty() && layer.baselineVersion > 0) return;
+        if (dirty.isEmpty() && layer.baselineVersion > 0) {
+            System.out.println("[Planning] layer " + layer.id + " not written: nothing changed since version " + layer.baselineVersion);
+            return;
+        }
         String touchedBy = currentPlayerName();
 
         for (int attempt = 0; attempt < MAX_OCC_RETRIES; attempt++) {
@@ -154,7 +167,10 @@ public class PlanningService {
             PlanningLayerDao.LayerRow remote = databaseManager.executeOperation(adapter ->
                 layerDao.loadIncludingTombstone(adapter, layer.id, profile));
             if (remote == null) { layer.baselineVersion = 0; layer.baselineSnapshot = null; continue; }
-            if (remote.isTombstone()) return;
+            if (remote.isTombstone()) {
+                System.out.println("[Planning] layer " + layer.id + " not written: it was deleted in the database");
+                return;
+            }
             PlanningSnapshot remoteSnap = new PlanningSnapshot(
                 remote.name, remote.parentFolderId, remote.orderIndex, remote.version);
             PlanningMerger.Result merged = PlanningMerger.merge(layer, remoteSnap);
@@ -210,22 +226,80 @@ public class PlanningService {
     }
 
     public CompletableFuture<Void> saveFolderAsync(PlanningFolder f, String profile) {
-        return CompletableFuture.runAsync(() -> { try { saveFolder(f, profile); } catch (SQLException e) { throw new RuntimeException(e); } });
+        return CompletableFuture.runAsync(() -> { try { saveFolder(f, profile); } catch (SQLException e) { throw new RuntimeException(e); } }, writer);
     }
     public CompletableFuture<Void> saveLayerAsync(PlanningLayer l, String profile) {
-        return CompletableFuture.runAsync(() -> { try { saveLayer(l, profile); } catch (SQLException e) { throw new RuntimeException(e); } });
+        return CompletableFuture.runAsync(() -> { try { saveLayer(l, profile); } catch (SQLException e) { throw new RuntimeException(e); } }, writer);
     }
+    /** A ghost waiting for the writer, with the future its caller holds. */
+    private static final class PendingGhost {
+        final PlanningGhost ghost;
+        final String layerId, profile;
+        final CompletableFuture<Void> done = new CompletableFuture<>();
+
+        PendingGhost(PlanningGhost ghost, String layerId, String profile) {
+            this.ghost = ghost;
+            this.layerId = layerId;
+            this.profile = profile;
+        }
+    }
+
+    private final java.util.concurrent.ConcurrentLinkedQueue<PendingGhost> pendingGhosts = new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+    /** Queues a ghost; the writer saves everything queued by then in one statement. */
     public CompletableFuture<Void> saveGhostAsync(PlanningGhost g, String layerId, String profile) {
-        return CompletableFuture.runAsync(() -> { try { saveGhost(g, layerId, profile); } catch (SQLException e) { throw new RuntimeException(e); } });
+        PendingGhost p = new PendingGhost(g, layerId, profile);
+        pendingGhosts.add(p);
+        writer.execute(this::writePendingGhosts);
+        return p.done;
+    }
+
+    private void writePendingGhosts() {
+        List<PendingGhost> batch = new ArrayList<>();
+        for (PendingGhost p; (p = pendingGhosts.poll()) != null; ) batch.add(p);
+        if (batch.isEmpty()) return;
+        Map<String, List<PendingGhost>> byProfile = new HashMap<>();
+        for (PendingGhost p : batch) byProfile.computeIfAbsent(p.profile, k -> new ArrayList<>()).add(p);
+        String touchedBy = currentPlayerName();
+        for (Map.Entry<String, List<PendingGhost>> e : byProfile.entrySet()) {
+            List<PlanningGhostDao.NewGhost> rows = new ArrayList<>();
+            for (PendingGhost p : e.getValue()) {
+                PlanningGhost g = p.ghost;
+                String sdtB64 = (g.sdt != null && g.sdt.length > 0) ? Base64.getEncoder().encodeToString(g.sdt) : null;
+                rows.add(new PlanningGhostDao.NewGhost(g.id, p.layerId, g.resName, sdtB64, g.gridId, g.ox, g.oy, g.angle));
+            }
+            long t0 = System.currentTimeMillis();
+            try {
+                databaseManager.executeOperation(adapter -> {
+                    ghostDao.saveMany(adapter, rows, e.getKey(), touchedBy);
+                    return null;
+                });
+                System.out.println("[Planning] saved " + rows.size() + " ghost(s) in " + (System.currentTimeMillis() - t0) + " ms");
+                for (PendingGhost p : e.getValue()) p.done.complete(null);
+            } catch (SQLException ex) {
+                for (PendingGhost p : e.getValue()) p.done.completeExceptionally(ex);
+            }
+        }
+    }
+
+    /** Lets queued planner writes finish before the database closes; called on shutdown. */
+    public void flushWrites(long timeoutMs) {
+        writer.shutdown();
+        try {
+            if (!writer.awaitTermination(timeoutMs, TimeUnit.MILLISECONDS))
+                System.out.println("[Planning] shutdown: planner writes still pending after " + timeoutMs + " ms");
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+        }
     }
     public CompletableFuture<Void> deleteFolderAsync(String id, String profile) {
-        return CompletableFuture.runAsync(() -> { try { deleteFolder(id, profile); } catch (SQLException e) { throw new RuntimeException(e); } });
+        return CompletableFuture.runAsync(() -> { try { deleteFolder(id, profile); } catch (SQLException e) { throw new RuntimeException(e); } }, writer);
     }
     public CompletableFuture<Void> deleteLayerAsync(String id, String profile) {
-        return CompletableFuture.runAsync(() -> { try { deleteLayer(id, profile); } catch (SQLException e) { throw new RuntimeException(e); } });
+        return CompletableFuture.runAsync(() -> { try { deleteLayer(id, profile); } catch (SQLException e) { throw new RuntimeException(e); } }, writer);
     }
     public CompletableFuture<Void> deleteGhostAsync(String id, String profile) {
-        return CompletableFuture.runAsync(() -> { try { deleteGhost(id, profile); } catch (SQLException e) { throw new RuntimeException(e); } });
+        return CompletableFuture.runAsync(() -> { try { deleteGhost(id, profile); } catch (SQLException e) { throw new RuntimeException(e); } }, writer);
     }
 
     // -------------------- Load (bulk) path --------------------

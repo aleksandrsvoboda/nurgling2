@@ -104,6 +104,8 @@ public class NMapView extends MapView implements Widget.CursorQuery.Handler
     private static final Color GRID_WALL_DEFAULT_COLOR = new Color(255, 140, 0, 217);
     private static final Color GRID_DIAGONAL_DEFAULT_COLOR = new Color(0, 190, 255, 217);
 
+    /** Base planner wall mode: draws walls when the planner is open and a wall's cornerpost is being placed. */
+    public final nurgling.planning.walls.WallDrawTool wallTool = new nurgling.planning.walls.WallDrawTool(this);
     /** Squad selection, rings and Commander-mode input for this view; acts only while this is the viewpoint. */
     public final nurgling.sessions.squad.SquadView squadView = new nurgling.sessions.squad.SquadView(this);
     /** The commander camera, ghost markers and keep-visible brush for this view; acts only while this is on screen. */
@@ -1739,6 +1741,9 @@ public class NMapView extends MapView implements Widget.CursorQuery.Handler
                 }
                 return super.mousedown(ev);
             }
+            // RMB while drawing a wall ends the chain; the cursor stays for the next one.
+            if (ev.b == 3 && !ui.modshift && !ui.modctrl && !ui.modmeta && wallTool.active() && wallTool.endChain())
+                return true;
             // LMB during placement: capture as ghost instead of committing to server.
             if (ev.b == 1 && !ui.modctrl && !ui.modshift && !ui.modmeta) {
                 Loader.Future<Plob> placing_l = this.placing;
@@ -1752,6 +1757,11 @@ public class NMapView extends MapView implements Widget.CursorQuery.Handler
                                 return true;
                             }
                             String resName = rd.res.get().name;
+                            // A wall's cornerpost cursor draws whole walls (posts, segments, gates).
+                            if (wallTool.attach(plob, resName)) {
+                                wallTool.click();
+                                return true;
+                            }
                             byte[] sdtBytes = (rd.sdt != null) ? rd.sdt.clone().bytes() : null;
                             NUtils.getUI().core.planningLayer.addGhost(resName, sdtBytes, plob.rc, plob.a);
                             uimsg("unplace");

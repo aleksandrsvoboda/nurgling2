@@ -8,6 +8,7 @@ import nurgling.tools.NAlias;
 import nurgling.tools.VSpec;
 
 import java.io.IOException;
+import nurgling.planning.walls.WallKinds;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -65,6 +66,8 @@ public final class BuildRecipes
     /** Recipe for a gob resource: the one read from a window if any, else the wiki estimate for the button. */
     public static Recipe forBuilding(String gobRes, String buttonName)
     {
+        Recipe w = wallRecipe(gobRes);
+        if (w != null) return w;
         Recipe r = seen.get(gobRes);
         if (r != null) return r;
         r = (buttonName == null) ? null : wikiEstimate(buttonName);
@@ -79,6 +82,8 @@ public final class BuildRecipes
      */
     public static Recipe forGhost(String gobRes)
     {
+        Recipe wall = wallRecipe(gobRes);
+        if (wall != null) return wall;
         Recipe r = seen.get(gobRes);
         if (r != null) return r;
         return byGhost.computeIfAbsent(gobRes, res -> {
@@ -89,6 +94,22 @@ public final class BuildRecipes
             }
             return java.util.Optional.empty();
         }).orElse(null);
+    }
+
+    /**
+     * One wall piece's cost (a cornerpost placed from another one, a segment, a gate), or null when
+     * {@code gobRes} is no wall piece. The first cornerpost of a wall costs more; that is added per
+     * wall, not per piece. Unknown costs give an empty recipe read from the window later, so the
+     * piece isn't flagged as unsupported.
+     */
+    static Recipe wallRecipe(String gobRes)
+    {
+        WallKinds.Kind kind = WallKinds.kindOf(gobRes);
+        if (kind == null) return null;
+        Map<String, Integer> cost = kind.costOf(WallKinds.pieceOf(gobRes));
+        Recipe r = new Recipe(cost == null);
+        if (cost != null) r.counts.putAll(cost);
+        return r;
     }
 
     /** "35 Clay, 4 Board" ("?" for a count the wiki doesn't give); null when unknown. */
@@ -116,6 +137,13 @@ public final class BuildRecipes
                 out.merge(e.getKey(), e.getValue(), (a, b) -> (a < 0 || b < 0) ? -1 : a + b);
         }
         return out;
+    }
+
+    /** The totals a construction window for {@code gobRes} asked for this session, or null. */
+    static Map<String, Integer> readFromWindow(String gobRes)
+    {
+        Recipe r = seen.get(gobRes);
+        return (r == null) ? null : r.counts;
     }
 
     /** Remember the exact recipe read from a construction window (required = in sign + still needed). */
