@@ -139,6 +139,7 @@ final class WallConstruction
                     continue;
                 }
                 gui.msg(L10n.get("wall.progress.first", kind.name));
+                System.out.println("[WallBuilder] step: first post at tile " + step.seedPost + " (player tile " + at + ")");
                 // A wall sign with nothing in it vanishes once the player walks off: bring the
                 // materials first, so the first Build puts something in it.
                 Map<String, Integer> need = BuildRecipes.readFromWindow(kind.post);
@@ -164,6 +165,7 @@ final class WallConstruction
                 continue;
             }
             gui.msg(L10n.get("wall.progress.run", kind.name, step.run.len, ++runsBuilt));
+            logStep(topo, step, at);
             String why = buildRun(kind, topo, step);
             if (why != null && why.equals(L10n.get("wall.reason.closed_way")))
             {
@@ -370,7 +372,10 @@ final class WallConstruction
 
         PathFinder pf = new PathFinder(post);
         pf.isHardMode = true;
-        if (!pf.run(gui).IsSuccess())
+        boolean walked = pf.run(gui).IsSuccess();
+        System.out.println("[WallBuilder] nav: to post " + post.ngob.name + " " + post.rc + " " + (walked ? "ok" : "FAILED")
+                + ", player at " + playerAt() + " (" + String.format("%.1f", post.rc.dist(playerAt())) + " away)");
+        if (!walked)
             return L10n.get("bbuilder.reason.cant_walk");
 
         String want = buildGate ? "build gate" : gate ? "prepare gate" : "extend";
@@ -400,6 +405,123 @@ final class WallConstruction
         if (why == null && placedAt != null)
             waitStanding(kind, placedAt, fromC, toC);
         return why;
+    }
+
+    private static Coord2d playerAt()
+    {
+        Gob p = NUtils.player();
+        return (p == null) ? Coord2d.z : p.rc;
+    }
+
+    /**
+     * One line per step: the run's tiles from its start, P/s/G = post/segment/gate, upper case
+     * standing, lower case planned only, '.' nothing; plus what stands of the kind near the run.
+     */
+    private void logStep(WallTopology topo, WallTopology.Step step, Coord at)
+    {
+        WallTopology.Run run = step.run;
+        StringBuilder b = new StringBuilder();
+        Coord d = step.step();
+        for (int i = 0; i <= run.len; i++)
+        {
+            WallTopology.Cell c = topo.cells.get(step.from.add(d.mul(i)));
+            char ch = '.';
+            if (c != null)
+            {
+                ch = (c.piece == Piece.POST) ? 'p' : (c.piece == Piece.SEG) ? 's' : 'g';
+                if (c.built) ch = Character.toUpperCase(ch);
+            }
+            b.append(ch);
+        }
+        Map<String, Integer> standing = new TreeMap<>();
+        for (WallTopology.Cell c : topo.cells.values())
+            if (c.built) standing.merge(c.piece.name(), 1, Integer::sum);
+        System.out.println("[WallBuilder] step: " + run.type + " run " + run.key() + " from " + step.from + " dir " + d
+                + " len " + run.len + " [" + b + "] built ends " + run.aBuilt + "/" + run.bBuilt
+                + "; standing tiles " + standing + "; player tile " + at);
+    }
+
+    /**
+     * Probe for the game's rules: right-clicks the last standing piece along the run (where the
+     * wall ends) and logs what its menu offers, then closes the menu without choosing.
+     */
+    private void probeRunEnd(WallTopology.Run run, WallTopology.Step step) throws InterruptedException
+    {
+        Coord d = step.step();
+        Gob last = null;
+        for (int i = 1; i <= run.len; i++)
+        {
+            Gob g = GhostConstruction.realGobAt(gui, WallTopology.centre(step.from.add(d.mul(i))));
+            if (g == null || WallKinds.kindOf(g.ngob.name) == null) break;
+            last = g;
+        }
+        // Also what stands on each tile of the run, to see the names and positions the game uses.
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i <= run.len; i++)
+        {
+            Coord2d c = WallTopology.centre(step.from.add(d.mul(i)));
+            Gob g = nearestWallGob(c);
+            b.append(i).append('=').append((g == null) ? "-" : g.ngob.name.substring(g.ngob.name.lastIndexOf('/') + 1)
+                    + String.format("@%.1f", g.rc.dist(c))).append(' ');
+        }
+        System.out.println("[WallBuilder] probe: along the run: " + b);
+        if (last == null)
+        {
+            System.out.println("[WallBuilder] probe: nothing standing on the run's tiles");
+            return;
+        }
+        System.out.println("[WallBuilder] probe: last standing piece " + last.ngob.name + " at " + last.rc);
+        PathFinder pf = new PathFinder(last);
+        pf.isHardMode = true;
+        System.out.println("[WallBuilder] probe: walk to it " + (pf.run(gui).IsSuccess() ? "ok" : "FAILED"));
+        closeMenu();
+        NUtils.rclickGob(last);
+        long deadline = System.currentTimeMillis() + MENU_TIMEOUT_MS;
+        NUtils.addTask(new NTask()
+        {
+            @Override
+            public boolean check()
+            {
+                return menu() != null || gui.map.placing != null || System.currentTimeMillis() > deadline;
+            }
+        });
+        NFlowerMenu fm = menu();
+        if (fm != null)
+        {
+            List<String> names = new ArrayList<>();
+            for (NFlowerMenu.NPetal p : fm.nopts) names.add(p.name);
+            System.out.println("[WallBuilder] probe: " + last.ngob.name + " menu: " + names);
+            closeMenu();
+        } else if (gui.map.placing != null)
+        {
+            System.out.println("[WallBuilder] probe: right-click gave a placement cursor directly");
+            buildings.cancelPlacing();
+        } else
+        {
+            System.out.println("[WallBuilder] probe: right-click gave no menu");
+        }
+    }
+
+    /** The nearest standing wall piece within a tile of {@code c}, or null. */
+    private Gob nearestWallGob(Coord2d c)
+    {
+        Gob best = null;
+        double bd = WallTopology.TILE;
+        synchronized (gui.ui.sess.glob.oc)
+        {
+            for (Gob gob : gui.ui.sess.glob.oc)
+            {
+                if (gob.id <= 0 || gob.ngob == null || gob.ngob.name == null || gob.getattr(GhostAlpha.class) != null) continue;
+                if (WallKinds.kindOf(gob.ngob.name) == null && !GhostConstruction.isSign(gob)) continue;
+                double dd = gob.rc.dist(c);
+                if (dd < bd)
+                {
+                    bd = dd;
+                    best = gob;
+                }
+            }
+        }
+        return best;
     }
 
     /** What one step takes: read from its window before, else the wiki's costs; null when unknown. */
@@ -462,7 +584,10 @@ final class WallConstruction
         {
             List<String> empty = fetcher.fetch(gui, want);
             System.out.println("[WallBuilder] stocked up for " + need + (empty.isEmpty() ? "" : ", none found: " + empty));
-            if (!buildings.goTo(back))
+            boolean back_ = buildings.goTo(back);
+            System.out.println("[WallBuilder] nav: back to the wall " + (back_ ? "ok" : "FAILED") + ", player at " + playerAt()
+                    + ", ghost at " + plan.worldPosOf(back));
+            if (!back_)
                 return L10n.get("bbuilder.reason.unreachable_after");
         }
         for (String m : need.keySet())
@@ -665,7 +790,11 @@ final class WallConstruction
         lastMax = ext.max;
         Coord d = step.step();
         if ((ext.dirs & dirBit(d)) == 0)
+        {
+            buildings.cancelPlacing();
+            probeRunEnd(run, step);
             return L10n.get("wall.reason.closed_way");
+        }
         int n = run.len;
         if (n > ext.max)
         {

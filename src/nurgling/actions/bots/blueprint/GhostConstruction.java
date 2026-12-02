@@ -119,6 +119,11 @@ final class GhostConstruction
             ChunkPath path = planNear(nav, g);
             if (path != null)
                 nav.navigateWithPath(path, null, gui);
+            else
+                System.out.println("[BlueprintBuilder] nav: no chunk path to " + g.resName + " (grid " + g.gridId + ")");
+        } else
+        {
+            System.out.println("[BlueprintBuilder] nav: chunk navigation not ready");
         }
         return near(plan.worldPosOf(g));
     }
