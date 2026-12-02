@@ -306,7 +306,17 @@ public class NMiniMapWnd extends Widget{
         buttons.add(timer);
 
         // ChunkNav exploration overlay toggle
-        ACheckBox chunkNav = new NMenuCheckBox("nurgling/hud/buttons/toggle_panel/gridnav", kb_grid, L10n.get("minimap.chunknav"));
+        /* Right-click opens the ChunkNav map window. */
+        ACheckBox chunkNav = new NMenuCheckBox("nurgling/hud/buttons/toggle_panel/gridnav", kb_grid, L10n.get("minimap.chunknav")) {
+            @Override
+            public boolean mousedown(MouseDownEvent ev) {
+                if (ev.b == 3 && checkhit(ev.c)) {
+                    nurgling.widgets.chunknav.ChunkNavWindow.open(ui.gui);
+                    return true;
+                }
+                return super.mousedown(ev);
+            }
+        };
         chunkNav.changed(a -> {
             NConfig.set(NConfig.Key.chunkNavOverlay, a);
             NConfig.needUpdate();

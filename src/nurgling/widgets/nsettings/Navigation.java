@@ -4,7 +4,7 @@ import haven.*;
 import nurgling.NConfig;
 import nurgling.NUtils;
 import nurgling.i18n.L10n;
-import nurgling.widgets.ChunkNavVisualizerWindow;
+import nurgling.widgets.chunknav.ChunkNavWindow;
 import nurgling.widgets.NColorWidget;
 import java.awt.Color;
 
@@ -216,7 +216,7 @@ public class Navigation extends Panel {
         // Tools section
         prev = content.add(new Label("● Tools"), prev.pos("bl").adds(0, 15));
 
-        prev = content.add(new Button(UI.scale(150), "ChunkNav Visualizer") {
+        prev = content.add(new Button(UI.scale(150), L10n.get("chunknav.open")) {
             @Override
             public void click() {
                 openChunkNavVisualizer();
@@ -284,15 +284,9 @@ public class Navigation extends Panel {
     }
 
     private void openChunkNavVisualizer() {
-        try {
-            UI ui = NUtils.getUI();
-            if (ui != null && ui.gui != null) {
-                ChunkNavVisualizerWindow window = new ChunkNavVisualizerWindow();
-                ui.gui.add(window, new Coord(ui.gui.sz.x / 2 - window.sz.x / 2, ui.gui.sz.y / 2 - window.sz.y / 2));
-            }
-        } catch (Exception e) {
-            // Ignore errors
-        }
+        UI ui = NUtils.getUI();
+        if (ui != null)
+            ChunkNavWindow.open(ui.gui);
     }
 
     @Override
