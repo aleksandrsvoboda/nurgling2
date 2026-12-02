@@ -21,7 +21,7 @@ public class MigrationManager {
      * and this older client may not understand the new columns/tables; we
      * refuse to sync in that case rather than write incompatible rows.
      */
-    public static final int CLIENT_MAX_SCHEMA_VERSION = 15;
+    public static final int CLIENT_MAX_SCHEMA_VERSION = 16;
 
     /** Version of the migration that creates kin_secrets; optional, see {@link Migration#optional}. */
     public static final int MIGRATION_KIN_SECRETS = 9;
@@ -43,6 +43,9 @@ public class MigrationManager {
 
     /** Version of the migration that creates forage_finds; optional, see {@link Migration#optional}. */
     public static final int MIGRATION_FORAGE_FINDS = 15;
+
+    /** Version of the migration that creates item_records; optional, see {@link Migration#optional}. */
+    public static final int MIGRATION_ITEM_RECORDS = 16;
 
     public static class SchemaTooNewException extends SQLException {
         public final int clientVersion;
@@ -762,6 +765,36 @@ public class MigrationManager {
                 safeCreateIndex(adapter, "CREATE INDEX idx_forage_changed ON forage_finds (profile, changed_at)");
                 safeCreateIndex(adapter, "CREATE INDEX idx_forage_grid ON forage_finds (profile, grid_id)");
                 System.out.println("Created forage_finds table");
+            }
+        });
+
+        /* Optional: item_records backs only the "best quality ever seen" records. Without it items are
+         * simply not recorded; storage, areas and the rest keep syncing. */
+        migrations.add(new Migration(MIGRATION_ITEM_RECORDS, "Create item_records table for the best quality ever seen per item", true) {
+            @Override
+            public void run(DatabaseAdapter adapter) throws SQLException {
+                if (adapter.tableExists("item_records")) {
+                    return;
+                }
+                createTable(adapter, "item_records",
+                    "CREATE TABLE item_records (" +
+                    /* The in-game item name, the key storageitems uses too. */
+                    "name VARCHAR(255) PRIMARY KEY, " +
+                    /* Only ever raised: see ItemRecordDao.saveMany. */
+                    "quality DOUBLE PRECISION NOT NULL, " +
+                    "res VARCHAR(255), " +
+                    /* Character that saw it; null for rows backfilled from storage. */
+                    "seen_by VARCHAR(255), " +
+                    "seen_in VARCHAR(64), " +
+                    /* Epoch ms on the seer's clock; only ever shown as an age. */
+                    "seen_at BIGINT NOT NULL" +
+                    ")");
+                /* What storage holds today is the best seen so far, so the records don't start empty. */
+                int rows = adapter.executeUpdate(
+                    "INSERT INTO item_records (name, quality, seen_in, seen_at) " +
+                    "SELECT name, MAX(quality), 'storage', ? FROM storageitems WHERE quality > 0 GROUP BY name",
+                    System.currentTimeMillis());
+                System.out.println("Created item_records table, " + rows + " record(s) from storage");
             }
         });
 

@@ -459,6 +459,7 @@ public abstract class ItemInfo implements Comparable<ItemInfo> {
 		ret.add(new NQuestItem(owner));
 		ret.add(new NKilnInfo(owner));
 		ret.add(new NSmelterInfo(owner));
+		ret.add(new nurgling.iteminfo.NBestSeenInfo(owner));
 	}
 	Collections.sort(ret);
 	return(ret);

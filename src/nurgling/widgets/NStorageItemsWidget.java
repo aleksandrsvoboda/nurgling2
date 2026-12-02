@@ -95,7 +95,10 @@ public class NStorageItemsWidget extends Window {
     private Button modeButton;
     private Button prevPageButton;
     private Button nextPageButton;
-    private boolean tabsMode = true;
+    /** The window's views, in the order the mode button cycles through them. */
+    private enum Mode { TABS, LIST, BEST }
+    private Mode mode = Mode.TABS;
+    private nurgling.widgets.storage.BestSeenView bestView;
     /** The search was filled in by clicking a slot, so going back to the tabs clears it. */
     private boolean searchFromSlot = false;
     private Runnable pendingMenu;
@@ -176,6 +179,8 @@ public class NStorageItemsWidget extends Window {
                 applyFiltersAndSort();
                 if (stashView != null)
                     stashView.setSearch(searchText);
+                if (bestView != null)
+                    bestView.setSearch(searchText);
                 return res;
             }
         }, new Coord(UI.scale(60), y));
@@ -221,6 +226,8 @@ public class NStorageItemsWidget extends Window {
                 applyFiltersAndSort();
                 if (stashView != null)
                     stashView.setMinQ(minQualityFilter);
+                if (bestView != null)
+                    bestView.setMinQ(minQualityFilter);
             }
         }, new Coord(qualityX + UI.scale(28), y));
         qualityFilterEntry.settip(L10n.get("storage.quality_filter_tip"));
@@ -236,7 +243,7 @@ public class NStorageItemsWidget extends Window {
         modeButton = add(new Button(UI.scale(80), L10n.get("storage.view_list")) {
             @Override
             public void click() {
-                setTabsMode(!tabsMode);
+                setMode(Mode.values()[(mode.ordinal() + 1) % Mode.values().length]);
             }
         }, new Coord(UI.scale(370), y));
 
@@ -335,7 +342,8 @@ public class NStorageItemsWidget extends Window {
                 new Coord(UI.scale(5), stashY));
         stashView.setSearch(searchText);
         stashView.setMinQ(minQualityFilter);
-        setTabsMode(true);
+        bestView = add(new nurgling.widgets.storage.BestSeenView(stashView.sz), stashView.c);
+        setMode(Mode.TABS);
 
         pack();
     }
@@ -350,8 +358,9 @@ public class NStorageItemsWidget extends Window {
         }
     }
 
-    private void setTabsMode(boolean tabs) {
-        tabsMode = tabs;
+    private void setMode(Mode m) {
+        mode = m;
+        boolean tabs = m == Mode.TABS, list = m == Mode.LIST, best = m == Mode.BEST;
         if (tabs && searchFromSlot) {
             searchFromSlot = false;
             searchField.settext("");
@@ -360,10 +369,15 @@ public class NStorageItemsWidget extends Window {
             stashView.setSearch(searchText);
         }
         stashView.show(tabs);
+        bestView.show(best);
         for (Widget w : new Widget[] {groupingDropbox, nameHeaderLabel, qualityHeaderLabel, countHeaderLabel,
                 itemsList, prevPageButton, nextPageButton, pageLabel, totalLabel})
-            w.show(!tabs);
-        modeButton.change(L10n.get(tabs ? "storage.view_list" : "storage.view_tabs"));
+            w.show(list);
+        // Records belong to no place, so the village filter has nothing to do there
+        onlyVillageBox.show(!best);
+        hiddenLabel.show(!best);
+        // The button names the view it switches to
+        modeButton.change(L10n.get(tabs ? "storage.view_list" : list ? "storage.view_best" : "storage.view_tabs"));
     }
 
     /** A slot was clicked in the tab view: show that item's quality groups in the list. */
@@ -373,7 +387,7 @@ public class NStorageItemsWidget extends Window {
         searchFromSlot = true;
         stashView.setSearch(searchText);
         applyFiltersAndSort();
-        setTabsMode(false);
+        setMode(Mode.LIST);
     }
     
     private void toggleSort(SortColumn column) {
@@ -456,6 +470,7 @@ public class NStorageItemsWidget extends Window {
         VillageStorage storage = VillageStorage.snapshot(NUtils.getGameUI());
         StorageItemService storageService = new StorageItemService(ui.core.databaseManager);
 
+        loadRecords();
         storageService.loadAllStorageItemsAsync()
             .thenAccept(items -> {
                 villageChunks = storage.village();
@@ -467,6 +482,29 @@ public class NStorageItemsWidget extends Window {
                 isLoading = false;
                 return null;
             });
+    }
+
+    /** The best-quality records for the Best seen view, off the UI thread. */
+    private void loadRecords() {
+        if (bestView == null)
+            return;
+        nurgling.db.service.ItemRecordService records = ui.core.databaseManager.getItemRecordService();
+        if (records == null) {
+            bestView.setRecords(null, L10n.get("records.unavailable"));
+            return;
+        }
+        java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            try {
+                return records.loadAll();
+            } catch (SQLException e) {
+                throw new RuntimeException(e);
+            }
+        }).thenAccept(r -> bestView.setRecords(r, null))
+          .exceptionally(e -> {
+              e.printStackTrace();
+              bestView.setRecords(null, L10n.get("records.unavailable"));
+              return null;
+          });
     }
 
     private void processLoadedItems(List<StorageItemDao.StorageItemData> items) {
@@ -486,6 +524,8 @@ public class NStorageItemsWidget extends Window {
         this.rawItems = visible;
         if (stashView != null)
             stashView.setItems(visible);
+        if (bestView != null)
+            bestView.setStored(visible);
         processItems();
     }
 

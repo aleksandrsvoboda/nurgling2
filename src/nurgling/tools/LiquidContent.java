@@ -91,9 +91,22 @@ public final class LiquidContent {
             return null;
         double amount = Double.parseDouble(m.group(1));
         String unit = m.group(2);
-        String substance = m.group(3).trim();
+        return new LiquidContent(display(unit, m.group(3)), amount, unit, quality);
+    }
+
+    /**
+     * The inventory name of content text such as "45.00 l of Water" or "1234 seeds of Flax" ("Water",
+     * "Flax Seeds"), the same for a barrel window and an item's contents; null for other text.
+     */
+    public static String displayName(String text) {
+        if (text == null)
+            return null;
+        Matcher m = AMOUNT_OF.matcher(text.trim());
+        return m.matches() ? display(m.group(2), m.group(3)) : null;
+    }
+
+    private static String display(String unit, String substance) {
         // Inventories call seeds "Flax Seeds"; the barrel says "1234 seeds of Flax".
-        String display = unit.equalsIgnoreCase("seeds") ? substance + " Seeds" : substance;
-        return new LiquidContent(display, amount, unit, quality);
+        return unit.equalsIgnoreCase("seeds") ? substance.trim() + " Seeds" : substance.trim();
     }
 }

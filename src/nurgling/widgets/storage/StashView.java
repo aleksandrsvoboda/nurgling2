@@ -622,6 +622,11 @@ public class StashView extends Widget {
                 on.add(e.getKey() + " " + e.getValue());
             lines.add(tipFont.render(L10n.get("storage.stash.also_on", String.join(", ", on))).img);
         }
+        nurgling.db.service.ItemRecordService records = nurgling.NCore.databaseManager == null ? null
+                : nurgling.NCore.databaseManager.getItemRecordService();
+        nurgling.db.dao.ItemRecordDao.Record best = records == null ? null : records.best(cell.name);
+        if (best != null)
+            lines.add(tipFont.render(nurgling.iteminfo.NBestSeenInfo.line(best)).img);
         if (cell.pin != null && cell.pin.target > 0)
             lines.add(tipFont.render(L10n.get("storage.stash.target", cell.pin.target)).img);
         lines.add(tipHintFont.render(L10n.get(cell.pin == null ? "storage.stash.hint_auto" : "storage.stash.hint")).img);

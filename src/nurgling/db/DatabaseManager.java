@@ -34,6 +34,7 @@ public class DatabaseManager {
     private nurgling.db.service.QuestShareDbService questShareService;
     private nurgling.db.service.TimerSyncService timerSyncService;
     private nurgling.db.service.ForageSyncService forageSyncService;
+    private nurgling.db.service.ItemRecordService itemRecordService;
     private nurgling.db.service.FishLocationSeeder fishLocationSeeder;
     private nurgling.db.service.MapDbService mapDbService;
     private nurgling.db.service.VillagerService villagerService;
@@ -461,6 +462,14 @@ public class DatabaseManager {
                 + "forage finds stay on their JSON file and are not shared");
         }
 
+        /* Checked like the others. Without it the best quality seen is simply not recorded. */
+        boolean recordsOk = tableUsable("item_records");
+        this.itemRecordService = recordsOk ? new nurgling.db.service.ItemRecordService(this) : null;
+        if (!recordsOk) {
+            System.err.println("[DatabaseManager] item_records unavailable; "
+                + "the best quality seen per item is not recorded");
+        }
+
         boolean mapOk = tableUsable("map_grids")
             && tableUsable("map_grid_placements")
             && tableUsable("map_markers");
@@ -581,6 +590,8 @@ public class DatabaseManager {
                 feature = "Timer sharing";
             } else if (e.getKey() == nurgling.db.migration.MigrationManager.MIGRATION_FORAGE_FINDS) {
                 feature = "Forage find sharing";
+            } else if (e.getKey() == nurgling.db.migration.MigrationManager.MIGRATION_ITEM_RECORDS) {
+                feature = "Best quality records";
             } else {
                 feature = "Schema update " + e.getKey();
             }
@@ -874,6 +885,11 @@ public class DatabaseManager {
     }
 
     /** Null when the forage_finds table is missing or unreadable; finds then stay on their file. */
+    /** Null when item_records is missing or unreadable. */
+    public nurgling.db.service.ItemRecordService getItemRecordService() {
+        return itemRecordService;
+    }
+
     public nurgling.db.service.ForageSyncService getForageSyncService() {
         return forageSyncService;
     }
@@ -933,6 +949,7 @@ public class DatabaseManager {
     public synchronized void shutdown() {
         // Planner writes are queued on their own thread; let them land before the pool closes.
         if (planningService != null) planningService.flushWrites(10000);
+        if (itemRecordService != null) itemRecordService.flushWrites(5000);
         shutdown = true;
         
         // Shutdown services first
