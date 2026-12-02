@@ -10,7 +10,6 @@ import nurgling.areas.NContext;
 import nurgling.tasks.NTask;
 import nurgling.tools.Finder;
 
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -21,7 +20,8 @@ public class Destroyer implements Action {
         NContext context = new NContext(gui);
         String outsaId = context.createArea("Please, select input area", Resource.loadsimg("baubles/outputArea"));
         NArea outsaArea = context.goToAreaById(outsaId);
-        // Gobs we could not walk to; without this an unreachable one would be retried forever.
+        // Gobs we could not walk to since the last one was destroyed; cleared after each destroy,
+        // since removing a gob can open the way to the ones behind it.
         Set<Long> skipped = new HashSet<>();
         Gob gob;
         while ((gob = nextGob(outsaArea, skipped)) != null) {
@@ -37,6 +37,7 @@ public class Destroyer implements Action {
                     skipped.add(target.id);
                 continue;
             }
+            skipped.clear();
             while (Finder.findGob(target.id) != null) {
                 new RestoreResources().run(gui);
                 NUtils.destroy(target);
@@ -51,17 +52,21 @@ public class Destroyer implements Action {
         return Results.SUCCESS();
     }
 
-    /** The gob in the area closest to where the player stands now, or null when none is left. */
+    /**
+     * The gob in the area closest to where the player stands now, or null when none is left. No
+     * reachability test here: each one builds a whole path map, so the walk itself is the test.
+     */
     private static Gob nextGob(NArea area, Set<Long> skipped) throws InterruptedException {
-        ArrayList<Gob> gobs = Finder.findGobs(area, null);
-        gobs.removeIf(g -> skipped.contains(g.id));
-        // Nearest to where the player stands now, so the bot works outward instead of running back and forth.
-        gobs.sort(NUtils.d_comp);
+        Gob player = NUtils.getGameUI().map.player();
         Gob best = null;
-        for (Gob g : gobs) {
-            if (PathFinder.isAvailable(g)) {
+        double bestDist = Double.MAX_VALUE;
+        for (Gob g : Finder.findGobs(area, null)) {
+            if (skipped.contains(g.id))
+                continue;
+            double d = (player != null) ? g.rc.dist(player.rc) : 0;
+            if (d < bestDist) {
+                bestDist = d;
                 best = g;
-                break;
             }
         }
         return best;
