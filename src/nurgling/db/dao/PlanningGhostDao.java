@@ -151,6 +151,56 @@ public class PlanningGhostDao {
         return new SaveResult(SaveOutcome.UPDATED, expectedVersion + 1);
     }
 
+    /** One ghost of a {@link #saveMany} batch. */
+    public static final class NewGhost {
+        final String id, layerId, resName, sdtB64;
+        final long gridId;
+        final double ox, oy, angle;
+
+        public NewGhost(String id, String layerId, String resName, String sdtB64, long gridId, double ox, double oy, double angle) {
+            this.id = id;
+            this.layerId = layerId;
+            this.resName = resName;
+            this.sdtB64 = sdtB64;
+            this.gridId = gridId;
+            this.ox = ox;
+            this.oy = oy;
+            this.angle = angle;
+        }
+    }
+
+    /**
+     * Inserts (or overwrites) many ghosts in one statement on Postgres: a wall click adds dozens,
+     * and one round trip each to a remote server took about a second apiece.
+     */
+    public void saveMany(DatabaseAdapter adapter, List<NewGhost> ghosts, String profile, String touchedBy) throws SQLException {
+        if (ghosts.isEmpty()) return;
+        if (!(adapter instanceof PostgresAdapter)) {
+            for (NewGhost g : ghosts)
+                saveOCC(adapter, g.id, g.layerId, g.resName, g.sdtB64, g.gridId, g.ox, g.oy, g.angle, profile, 0, touchedBy);
+            return;
+        }
+        StringBuilder sql = new StringBuilder("INSERT INTO planning_ghosts " +
+            "(id, layer_id, res_name, sdt_b64, grid_id, ox, oy, angle, profile, version, " +
+            "updated_at, last_touched_by, last_touched_at, deleted_at) VALUES ");
+        List<Object> params = new ArrayList<>();
+        for (int i = 0; i < ghosts.size(); i++) {
+            NewGhost g = ghosts.get(i);
+            if (i > 0) sql.append(", ");
+            sql.append("(?, ?, ?, ?, ?, ?, ?, ?, ?, 1, CURRENT_TIMESTAMP, ?, CURRENT_TIMESTAMP, NULL)");
+            params.add(g.id); params.add(g.layerId); params.add(g.resName); params.add(g.sdtB64);
+            params.add(g.gridId); params.add(g.ox); params.add(g.oy); params.add(g.angle);
+            params.add(profile); params.add(touchedBy);
+        }
+        sql.append(" ON CONFLICT (id) DO UPDATE SET " +
+            "layer_id = EXCLUDED.layer_id, res_name = EXCLUDED.res_name, sdt_b64 = EXCLUDED.sdt_b64, " +
+            "grid_id = EXCLUDED.grid_id, ox = EXCLUDED.ox, oy = EXCLUDED.oy, angle = EXCLUDED.angle, " +
+            "profile = EXCLUDED.profile, version = planning_ghosts.version + 1, " +
+            "updated_at = CURRENT_TIMESTAMP, last_touched_by = EXCLUDED.last_touched_by, " +
+            "last_touched_at = CURRENT_TIMESTAMP, deleted_at = NULL");
+        adapter.executeUpdate(sql.toString(), params.toArray());
+    }
+
     public List<GhostRow> loadAll(DatabaseAdapter adapter, String profile) throws SQLException {
         List<GhostRow> out = new ArrayList<>();
         try (ResultSet rs = adapter.executeQuery(

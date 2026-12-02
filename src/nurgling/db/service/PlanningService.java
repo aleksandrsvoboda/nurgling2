@@ -231,8 +231,66 @@ public class PlanningService {
     public CompletableFuture<Void> saveLayerAsync(PlanningLayer l, String profile) {
         return CompletableFuture.runAsync(() -> { try { saveLayer(l, profile); } catch (SQLException e) { throw new RuntimeException(e); } }, writer);
     }
+    /** A ghost waiting for the writer, with the future its caller holds. */
+    private static final class PendingGhost {
+        final PlanningGhost ghost;
+        final String layerId, profile;
+        final CompletableFuture<Void> done = new CompletableFuture<>();
+
+        PendingGhost(PlanningGhost ghost, String layerId, String profile) {
+            this.ghost = ghost;
+            this.layerId = layerId;
+            this.profile = profile;
+        }
+    }
+
+    private final java.util.concurrent.ConcurrentLinkedQueue<PendingGhost> pendingGhosts = new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+    /** Queues a ghost; the writer saves everything queued by then in one statement. */
     public CompletableFuture<Void> saveGhostAsync(PlanningGhost g, String layerId, String profile) {
-        return CompletableFuture.runAsync(() -> { try { saveGhost(g, layerId, profile); } catch (SQLException e) { throw new RuntimeException(e); } }, writer);
+        PendingGhost p = new PendingGhost(g, layerId, profile);
+        pendingGhosts.add(p);
+        writer.execute(this::writePendingGhosts);
+        return p.done;
+    }
+
+    private void writePendingGhosts() {
+        List<PendingGhost> batch = new ArrayList<>();
+        for (PendingGhost p; (p = pendingGhosts.poll()) != null; ) batch.add(p);
+        if (batch.isEmpty()) return;
+        Map<String, List<PendingGhost>> byProfile = new HashMap<>();
+        for (PendingGhost p : batch) byProfile.computeIfAbsent(p.profile, k -> new ArrayList<>()).add(p);
+        String touchedBy = currentPlayerName();
+        for (Map.Entry<String, List<PendingGhost>> e : byProfile.entrySet()) {
+            List<PlanningGhostDao.NewGhost> rows = new ArrayList<>();
+            for (PendingGhost p : e.getValue()) {
+                PlanningGhost g = p.ghost;
+                String sdtB64 = (g.sdt != null && g.sdt.length > 0) ? Base64.getEncoder().encodeToString(g.sdt) : null;
+                rows.add(new PlanningGhostDao.NewGhost(g.id, p.layerId, g.resName, sdtB64, g.gridId, g.ox, g.oy, g.angle));
+            }
+            long t0 = System.currentTimeMillis();
+            try {
+                databaseManager.executeOperation(adapter -> {
+                    ghostDao.saveMany(adapter, rows, e.getKey(), touchedBy);
+                    return null;
+                });
+                System.out.println("[Planning] saved " + rows.size() + " ghost(s) in " + (System.currentTimeMillis() - t0) + " ms");
+                for (PendingGhost p : e.getValue()) p.done.complete(null);
+            } catch (SQLException ex) {
+                for (PendingGhost p : e.getValue()) p.done.completeExceptionally(ex);
+            }
+        }
+    }
+
+    /** Lets queued planner writes finish before the database closes; called on shutdown. */
+    public void flushWrites(long timeoutMs) {
+        writer.shutdown();
+        try {
+            if (!writer.awaitTermination(timeoutMs, TimeUnit.MILLISECONDS))
+                System.out.println("[Planning] shutdown: planner writes still pending after " + timeoutMs + " ms");
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+        }
     }
     public CompletableFuture<Void> deleteFolderAsync(String id, String profile) {
         return CompletableFuture.runAsync(() -> { try { deleteFolder(id, profile); } catch (SQLException e) { throw new RuntimeException(e); } }, writer);

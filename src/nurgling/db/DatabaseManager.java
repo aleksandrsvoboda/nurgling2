@@ -931,6 +931,8 @@ public class DatabaseManager {
      * Shutdown database manager and release all resources
      */
     public synchronized void shutdown() {
+        // Planner writes are queued on their own thread; let them land before the pool closes.
+        if (planningService != null) planningService.flushWrites(10000);
         shutdown = true;
         
         // Shutdown services first
