@@ -336,7 +336,13 @@ final class WallConstruction
 
     /* ---------------- one run ---------------- */
 
-    /** Builds one step of a run; null when it went fine, else why not. */
+    /**
+     * Builds one step of a run; null when it went fine, else why not. The game's way (measured):
+     * Extend, from a cornerpost or from the last segment of a line, lays up to {@code max} segments
+     * and no post; "Place cornerpost" on the last segment then puts the post beyond it. So a run
+     * grows from its furthest standing piece: segments up to the tile before the far post, then the
+     * post. A gate's far post comes from "Prepare for gate" on the near post, then "Build gate".
+     */
     private String buildRun(Kind kind, WallTopology topo, WallTopology.Step step) throws InterruptedException, GhostConstruction.FatalException
     {
         WallTopology.Run run = step.run;
@@ -353,46 +359,72 @@ final class WallConstruction
         if (!signs.isEmpty())
             return feedAll(kind, signs, anchor, anchorAt);
 
-        Gob post = GhostConstruction.realGobAt(gui, fromC);
-        if (post == null || post.ngob == null || !kind.post.equals(post.ngob.name))
-            return L10n.get("wall.reason.no_post");
-
         boolean gate = run.type == WallTopology.RunType.GATE;
         boolean buildGate = gate && run.aBuilt && run.bBuilt;
+        Coord d = step.step();
+        // The furthest standing piece along the run, short of the far post.
+        int k = 0;
+        if (!gate)
+            while (k + 1 < run.len && builtAt(topo, step.from.add(d.mul(k + 1)))) k++;
+        boolean farBuilt = builtAt(topo, step.to());
+        String want;
+        int tiles;
+        if (buildGate)
+        {
+            want = "build gate";
+            tiles = run.inside.size();
+        } else if (gate)
+        {
+            want = "prepare gate";
+            tiles = run.len;
+        } else if (k < run.len - 1)
+        {
+            want = "extend";
+            tiles = Math.min(run.len - 1 - k, lastMax);
+        } else if (!farBuilt)
+        {
+            want = "place post";
+            tiles = 1;
+        } else
+        {
+            return null;    // everything stands: the next look at the wall says so
+        }
+        Coord srcTile = step.from.add(d.mul(k));
+        Coord2d srcC = WallTopology.centre(srcTile);
+        Gob src = GhostConstruction.realGobAt(gui, srcC);
+        if (src == null || src.ngob == null || WallKinds.kindOf(src.ngob.name) != kind)
+            return L10n.get("wall.reason.no_post");
+        System.out.println("[WallBuilder] action: " + want + " from " + src.ngob.name + " at tile " + srcTile
+                + ", " + tiles + " tile(s) toward " + step.to());
+
         Gob blocker = blocker(kind, run, buildGate);
         if (blocker != null)
             return L10n.get("bbuilder.reason.blocked", NBasePlannerWidget.shortName(blocker.ngob.name));
 
-        int tiles = buildGate ? run.inside.size() : Math.min(run.len, lastMax);
-        String stepKey = kind.id + (buildGate ? "/gate/" : gate ? "/prep/" : "/run/") + tiles;
-        String short_ = stockUp(needFor(kind, run, gate, buildGate, stepKey, tiles), anchor);
+        String stepKey = kind.id + "/" + want + "/" + tiles;
+        String short_ = stockUp(needFor(kind, run, want, stepKey, tiles), anchor);
         if (short_ != null) return short_;
-        post = GhostConstruction.realGobAt(gui, WallTopology.centre(step.from));
-        if (post == null) return L10n.get("wall.reason.no_post");
+        src = GhostConstruction.realGobAt(gui, srcC);
+        if (src == null) return L10n.get("wall.reason.no_post");
 
-        PathFinder pf = new PathFinder(post);
+        PathFinder pf = new PathFinder(src);
         pf.isHardMode = true;
         boolean walked = pf.run(gui).IsSuccess();
-        System.out.println("[WallBuilder] nav: to post " + post.ngob.name + " " + post.rc + " " + (walked ? "ok" : "FAILED")
-                + ", player at " + playerAt() + " (" + String.format("%.1f", post.rc.dist(playerAt())) + " away)");
+        System.out.println("[WallBuilder] nav: to " + src.ngob.name + " " + src.rc + " " + (walked ? "ok" : "FAILED")
+                + ", player at " + playerAt() + " (" + String.format("%.1f", src.rc.dist(playerAt())) + " away)");
         if (!walked)
             return L10n.get("bbuilder.reason.cant_walk");
 
-        String want = buildGate ? "build gate" : gate ? "prepare gate" : "extend";
-        String err = openCursor(post, want);
+        String err = openCursor(src, want);
         if (err != null) return err;
 
-        String placed;
-        if (buildGate)
-            placed = placeGate(run, fromC, toC);
-        else
-            placed = placeRun(run, step, fromC, gate);
+        String placed = buildGate ? placeGate(run, fromC, toC) : placeLine(run, step, srcC, d, tiles, want);
         if (placed != null)
         {
             buildings.cancelPlacing();
             return placed;
         }
-        signs = waitSigns(kind, fromC, toC);
+        signs = waitSigns(kind, srcC, toC);
         if (signs.isEmpty())
             return null;    // nothing to feed: the server built it outright, or the next pass sees why not
         // The server walks over and opens the sign itself; walking off first loses the empty sign.
@@ -400,11 +432,16 @@ final class WallConstruction
         System.out.println("[WallBuilder] " + signs.size() + " sign(s); window opened by itself: " + opened);
         String why = feedAll(kind, signs, anchor, anchorAt);
         if (feeder.lastRequired() != null && !feeder.lastRequired().isEmpty())
-            learned.put(kind.id + (buildGate ? "/gate/" : gate ? "/prep/" : "/run/") + (buildGate ? tiles : placedTiles),
-                    new LinkedHashMap<>(feeder.lastRequired()));
+            learned.put(kind.id + "/" + want + "/" + (buildGate ? tiles : placedTiles), new LinkedHashMap<>(feeder.lastRequired()));
         if (why == null && placedAt != null)
-            waitStanding(kind, placedAt, fromC, toC);
+            waitStanding(kind, placedAt, srcC, toC);
         return why;
+    }
+
+    private static boolean builtAt(WallTopology topo, Coord tile)
+    {
+        WallTopology.Cell c = topo.cells.get(tile);
+        return c != null && c.built;
     }
 
     private static Coord2d playerAt()
@@ -525,16 +562,22 @@ final class WallConstruction
     }
 
     /** What one step takes: read from its window before, else the wiki's costs; null when unknown. */
-    private Map<String, Integer> needFor(Kind kind, WallTopology.Run run, boolean gate, boolean buildGate, String stepKey, int tiles)
+    private Map<String, Integer> needFor(Kind kind, WallTopology.Run run, String want, String stepKey, int tiles)
     {
         Map<String, Integer> seen = learned.get(stepKey);
         if (seen != null) return seen;
-        if (buildGate) return kind.costOf(run.gatePiece);
-        if (kind.postCost == null) return null;
-        if (gate) return kind.postCost;
-        Map<String, Integer> out = new LinkedHashMap<>(kind.postCost);
-        kind.segCost.forEach((k, v) -> out.merge(k, v * (tiles - 1), Integer::sum));
-        return out;
+        switch (want)
+        {
+            case "build gate":
+                return kind.costOf(run.gatePiece);
+            case "extend":
+                if (kind.segCost == null) return null;
+                Map<String, Integer> out = new LinkedHashMap<>();
+                kind.segCost.forEach((k, v) -> out.put(k, v * tiles));
+                return out;
+            default:    // a post: placed from a segment, or a gate's far post
+                return kind.postCost;
+        }
     }
 
     /**
@@ -672,6 +715,9 @@ final class WallConstruction
                 boolean gate = n.contains("gate");
                 switch (want)
                 {
+                    case "place post":
+                        if (!gate && n.contains("cornerpost")) return i;
+                        break;
                     case "prepare gate":
                         if (gate && n.contains("prepare")) return i;
                         break;
@@ -680,10 +726,8 @@ final class WallConstruction
                             return i;
                         break;
                     default:
-                        if (gate) break;
-                        if (pass == 0 && (n.contains("extend") || n.contains("wall") || n.contains("fence") || n.contains("continue")))
-                            return i;
-                        if (pass == 1 && (n.contains("build") || n.contains("place") || n.contains("cornerpost")))
+                        if (gate || n.contains("cornerpost")) break;
+                        if (n.contains("extend") || (pass == 1 && (n.contains("wall") || n.contains("fence") || n.contains("continue"))))
                             return i;
                 }
             }
@@ -774,39 +818,54 @@ final class WallConstruction
         return 8;
     }
 
-    /** Places the run (or a gate's far post) with the extend cursor. Null when sent. */
-    private String placeRun(WallTopology.Run run, WallTopology.Step step, Coord2d fromC, boolean gate) throws InterruptedException
+    /**
+     * Places {@code tiles} tiles from {@code srcC} along {@code d} with the cursor the menu gave:
+     * segments (Extend, cut to the cursor's max), a cornerpost beyond a segment, or a gate's far
+     * post. Null when sent.
+     */
+    private String placeLine(WallTopology.Run run, WallTopology.Step step, Coord2d srcC, Coord d, int tiles, String want)
+            throws InterruptedException
     {
         MapView.Plob plob = waitWallCursor();
         if (plob == null) return L10n.get("wall.reason.no_cursor");
+        Coord2d exact = srcC.add(d.x * tiles * WallTopology.TILE, d.y * tiles * WallTopology.TILE);
+        double angle = run.type == WallTopology.RunType.GATE ? run.gatePart.angle : run.angle();
         if (!isWallext(plob.adjust))
         {
-            System.out.println("[WallBuilder] cursor adjust: " + plob.adjust.getClass().getName());
-            return L10n.get("wall.reason.odd_cursor", plob.adjust.getClass().getSimpleName());
+            System.out.println("[WallBuilder] " + want + " cursor: " + plob.adjust.getClass().getName()
+                    + " (res " + GhostConstruction.plobResName(plob) + "), placing at " + exact);
+            if (!want.equals("place post"))
+                return L10n.get("wall.reason.odd_cursor", plob.adjust.getClass().getSimpleName());
+            placedAt = exact;
+            placedTiles = tiles;
+            double a = GhostConstruction.normAngle(angle);
+            plob.move(exact, a);
+            gui.ui.dropLastError();
+            gui.map.wdgmsg("place", exact.floor(posres), (int) Math.round(a * 32768 / Math.PI), 1, 0);
+            return null;
         }
         Ext ext = readExt(plob.adjust);
         if (ext == null) return L10n.get("wall.reason.odd_cursor", WALLEXT);
-        System.out.println("[WallBuilder] wallext " + ext + " (from " + fromC + ", " + run.len + " tiles)");
-        lastMax = ext.max;
-        Coord d = step.step();
+        System.out.println("[WallBuilder] " + want + " wallext " + ext + " (from " + srcC + ", " + tiles + " tiles, res "
+                + GhostConstruction.plobResName(plob) + ")");
+        if (want.equals("extend")) lastMax = ext.max;
         if ((ext.dirs & dirBit(d)) == 0)
         {
             buildings.cancelPlacing();
             probeRunEnd(run, step);
             return L10n.get("wall.reason.closed_way");
         }
-        int n = run.len;
+        int n = tiles;
         if (n > ext.max)
         {
-            if (gate) return L10n.get("wall.reason.too_long", ext.max);
-            n = ext.max;    // too long for one run: stop at a new post here and go on from it
+            if (!want.equals("extend")) return L10n.get("wall.reason.too_long", ext.max);
+            n = ext.max;    // too long for one go: the next pass extends from the new end
         }
-        Coord2d start = (ext.sc.dist(fromC) < 2) ? ext.sc : fromC;
+        Coord2d start = (ext.sc.dist(srcC) < 2) ? ext.sc : srcC;
         Coord2d target = start.add(d.x * n * WallTopology.TILE, d.y * n * WallTopology.TILE);
         placedAt = target;
         placedTiles = n;
-        double want = gate ? run.gatePart.angle : run.angle();
-        return aimAndPlace(plob, ext, start, target, want);
+        return aimAndPlace(plob, ext, start, target, angle);
     }
 
     /**

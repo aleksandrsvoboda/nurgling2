@@ -267,6 +267,12 @@ final class GhostConstruction
         return null;
     }
 
+    /** The placement cursor's resource name, or null while it loads. */
+    static String plobResName(MapView.Plob p)
+    {
+        return plobRes(p);
+    }
+
     private static String plobRes(MapView.Plob p)
     {
         ResDrawable rd = p.getattr(ResDrawable.class);

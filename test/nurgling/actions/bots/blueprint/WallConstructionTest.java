@@ -26,10 +26,12 @@ class WallConstructionTest
     }
 
     @Test
-    void fallsBackToPlaceCornerpostWhenNoExtend()
+    void segmentMenuPicks()
     {
-        List<String> menu = List.of("Seal", "Place cornerpost", "Prepare for gate");
-        assertEquals(1, WallConstruction.pickIndex(menu, "extend"));
+        List<String> menu = List.of("Extend", "Place cornerpost");
+        assertEquals(0, WallConstruction.pickIndex(menu, "extend"));
+        assertEquals(1, WallConstruction.pickIndex(menu, "place post"));
+        assertEquals(-1, WallConstruction.pickIndex(List.of("Place cornerpost"), "extend"));
     }
 
     @Test
