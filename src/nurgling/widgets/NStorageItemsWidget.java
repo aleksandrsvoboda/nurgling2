@@ -33,6 +33,7 @@ import java.util.stream.Collectors;
 public class NStorageItemsWidget extends Window {
 
     private static final int PAGE_SIZE = 25;
+    private static final Color ON_CHARACTER = new Color(224, 168, 74);
     private static final int WINDOW_WIDTH = 550;
     private static final int WINDOW_HEIGHT = 500;
 
@@ -112,6 +113,8 @@ public class NStorageItemsWidget extends Window {
         public final double bulkAmount;
         public final int count;
         public final List<StorageItemDao.StorageItemData> items;
+        /** The character carrying the group's items; null for items in storage. Such groups can't be fetched. */
+        public final String holder;
 
         public GroupedItem(String name, double quality, int count, List<StorageItemDao.StorageItemData> items) {
             this.name = name;
@@ -125,11 +128,13 @@ public class NStorageItemsWidget extends Window {
             this.bulkAmount = items.stream().mapToDouble(StorageItemDao.StorageItemData::getBulkAmount).sum();
             this.count = count;
             this.items = items;
+            this.holder = items.isEmpty() ? null : items.get(0).getCharacter();
         }
 
         /** Whether a stored item belongs to this group. */
         public boolean matches(StorageItemDao.StorageItemData data) {
-            if (!data.getName().equals(name) || data.isBulk() != (bulkUnit != null))
+            if (!data.getName().equals(name) || data.isBulk() != (bulkUnit != null)
+                    || !Objects.equals(data.getCharacter(), holder))
                 return false;
             if (!data.hasQuality())
                 return hasUnknownQuality;
@@ -515,7 +520,8 @@ public class NStorageItemsWidget extends Window {
         // Keep barrel/cistern amounts apart from countable items of the same name
         java.util.function.Function<StorageItemDao.StorageItemData, String> baseKey = key;
         Map<String, List<StorageItemDao.StorageItemData>> grouped = rawItems.stream()
-                .collect(Collectors.groupingBy(item -> (item.isBulk() ? "#" + item.getBulkUnit() + "|" : "") + baseKey.apply(item)));
+                .collect(Collectors.groupingBy(item -> (item.isBulk() ? "#" + item.getBulkUnit() + "|" : "")
+                        + (item.isOnCharacter() ? item.getContainer() + "|" : "") + baseKey.apply(item)));
 
         List<GroupedItem> result = new ArrayList<>();
 
@@ -620,7 +626,13 @@ public class NStorageItemsWidget extends Window {
             this.item = item;
             sz = UI.scale(new Coord(WINDOW_WIDTH - 40, 20));
 
-            add(new Label(truncateName(item.name, 38)), new Coord(COL_NAME, 0));
+            if (item.holder == null) {
+                add(new Label(truncateName(item.name, 38)), new Coord(COL_NAME, 0));
+            } else {
+                Label name = add(new Label(truncateName(item.name, 24)), new Coord(COL_NAME, 0));
+                Label tag = add(new Label(L10n.get("storage.on_character", item.holder)), name.pos("ur").adds(6, 0));
+                tag.setcolor(ON_CHARACTER);
+            }
             add(new Label(item.getQualityDisplay()), new Coord(COL_QUALITY, 0));
             add(new Label(item.getCountDisplay()), new Coord(COL_COUNT, 0));
         }
@@ -655,6 +667,15 @@ public class NStorageItemsWidget extends Window {
             sb.append(item.name).append("\n");
             sb.append(L10n.get("storage.quality")).append(": ").append(item.getQualityDisplay()).append("\n");
             sb.append(L10n.get("storage.count")).append(": ").append(item.getCountDisplay());
+            if (item.holder != null) {
+                Set<String> where = new TreeSet<>();
+                for (StorageItemDao.StorageItemData d : item.items)
+                    if (d.getWhere() != null)
+                        where.add(d.getWhere());
+                sb.append("\n").append(L10n.get("storage.on_character", item.holder));
+                if (!where.isEmpty())
+                    sb.append(": ").append(String.join(", ", where));
+            }
             NUtils.getGameUI().msg(sb.toString());
         }
         
@@ -705,6 +726,10 @@ public class NStorageItemsWidget extends Window {
      * @param candidates stored rows to fetch from; only those the group matches are used
      */
     public static void requestTake(GroupedItem item, List<StorageItemDao.StorageItemData> candidates) {
+        if (item.holder != null) {
+            NUtils.getGameUI().msg(L10n.get("storage.char_not_fetchable", item.holder), Color.YELLOW);
+            return;
+        }
         if (item.bulkUnit != null) {
             // A liquid needs a container in hand; the fetch bot only carries items
             NUtils.getGameUI().msg(L10n.get("storage.fetch_bulk_unsupported"), Color.YELLOW);

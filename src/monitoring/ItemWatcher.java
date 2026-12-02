@@ -34,6 +34,15 @@ public class ItemWatcher implements Runnable {
         }
     }
 
+    /**
+     * Whether the database already holds exactly these rows for the container, as far as this client
+     * wrote them. False until a write of them has succeeded, so a failed write is tried again.
+     */
+    public static boolean isWritten(String containerHash, List<Row> rows) {
+        String signature = rows.isEmpty() ? "" : buildItemsSignature(rows);
+        return signature.equals(containerItemCache.get(containerHash));
+    }
+
     public static class ItemInfo {
         public String name;
         public double q = -1;
@@ -185,7 +194,7 @@ public class ItemWatcher implements Runnable {
     /**
      * Build a hash signature representing all items in this container
      */
-    private String buildItemsSignature(List<Row> rows) {
+    private static String buildItemsSignature(List<Row> rows) {
         StringBuilder sb = new StringBuilder();
         // Sort to ensure consistent signature regardless of item order. A barrel keeps one row
         // under one hash while its amount changes, so the signature covers the content too.

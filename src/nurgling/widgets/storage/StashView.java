@@ -61,6 +61,8 @@ public class StashView extends Widget {
         public final List<StorageItemDao.StorageItemData> rows = new ArrayList<>();
         public final List<StorageItemDao.StorageItemData> bulk = new ArrayList<>();
         public String bulkUnit; // of the first barrel row, null with none
+        /** Character -> how many it carries. Not counted in the slot: they can't be fetched. */
+        public final Map<String, Integer> onCharacters = new TreeMap<>();
 
         Stock(String name) {
             this.name = name;
@@ -189,7 +191,9 @@ public class StashView extends Widget {
         Map<String, Stock> map = new HashMap<>();
         for (StorageItemDao.StorageItemData r : items) {
             Stock s = map.computeIfAbsent(StorageClassifier.normalize(r.getName()), k -> new Stock(r.getName()));
-            if (r.isBulk()) {
+            if (r.isOnCharacter()) {
+                s.onCharacters.merge(r.getCharacter(), 1, Integer::sum);
+            } else if (r.isBulk()) {
                 s.bulk.add(r);
                 if (s.bulkUnit == null)
                     s.bulkUnit = r.getBulkUnit();
@@ -611,6 +615,12 @@ public class StashView extends Widget {
                 lines.add(tipFont.render(L10n.get("storage.stash.best_q", Utils.odformat2(cell.maxQ, 1))).img);
             if (cell.unknown > 0)
                 lines.add(tipFont.render(L10n.get("storage.stash.unknown_q", cell.unknown)).img);
+        }
+        if (cell.stock != null && !cell.stock.onCharacters.isEmpty()) {
+            List<String> on = new ArrayList<>();
+            for (Map.Entry<String, Integer> e : cell.stock.onCharacters.entrySet())
+                on.add(e.getKey() + " " + e.getValue());
+            lines.add(tipFont.render(L10n.get("storage.stash.also_on", String.join(", ", on))).img);
         }
         if (cell.pin != null && cell.pin.target > 0)
             lines.add(tipFont.render(L10n.get("storage.stash.target", cell.pin.target)).img);

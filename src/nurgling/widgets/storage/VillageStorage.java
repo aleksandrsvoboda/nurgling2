@@ -62,13 +62,14 @@ public final class VillageStorage {
 
     /**
      * The items stored in the village. With no village found (ChunkNav unused, or no area on a
-     * recorded chunk) filtering would hide everything, so then all items count.
+     * recorded chunk) filtering would hide everything, so then all items count. Items on characters
+     * stand nowhere and always pass: the characters writing to this database are the village's.
      */
     public static List<StorageItemDao.StorageItemData> inVillage(List<StorageItemDao.StorageItemData> items, Set<Long> village) {
         if (village.isEmpty())
             return items;
         return items.stream()
-                .filter(item -> inVillage(item.getGridId(), village))
+                .filter(item -> item.isOnCharacter() || inVillage(item.getGridId(), village))
                 .collect(Collectors.toList());
     }
 
