@@ -16,12 +16,12 @@ import java.util.Collection;
 import java.util.Set;
 
 /** Navigation and gob lookups shared by the load and unload halves of the Area Mover. */
-final class AreaScan {
+public final class AreaScan {
     /**
      * Storage the mover empties in X and fills in Y. The rest of NContext.contcaps (kiln, tables,
      * study desks, herbalist table, extraction press, jotun clam) holds things in use, not stock.
      */
-    static final Set<String> STORAGE = Set.of(
+    public static final Set<String> STORAGE = Set.of(
             "gfx/terobjs/chest",
             "gfx/terobjs/crate",
             "gfx/terobjs/cupboard",

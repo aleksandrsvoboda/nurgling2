@@ -1306,6 +1306,29 @@ public class NContext {
         }
     };
 
+    /**
+     * Whether any saved area lists this item as a PUT item, under its game name or its kind key.
+     * Every area counts, near or far, hidden or shown, reachable or not, and at any quality: this
+     * asks about configuration only, unlike addOutItem. True when the map is not there yet, so a
+     * caller never takes an item for unlisted by mistake.
+     */
+    public static boolean hasAnyOutArea(NGItem item) {
+        NGameUI gui = NUtils.getGameUI();
+        if (gui == null || gui.map == null || gui.map.glob == null || gui.map.glob.map == null)
+            return true;
+        String name = item.name();
+        String key = ItemVariants.keyOf(item);
+        List<NArea> all;
+        synchronized (gui.map.glob.map.areas) {
+            all = new ArrayList<>(gui.map.glob.map.areas.values());
+        }
+        for (NArea area : all) {
+            if (area.containOut(name) || (key != null && area.containOut(key)))
+                return true;
+        }
+        return false;
+    }
+
     public static NArea findOut(NAlias name, double th) {
         double dist = 10000;
         NArea res = null;
