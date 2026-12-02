@@ -5,7 +5,10 @@ import nurgling.NFlowerMenu;
 import nurgling.NInventory;
 import nurgling.NStyle;
 import nurgling.NUtils;
+import nurgling.db.dao.StationQualityDao;
 import nurgling.db.dao.StorageItemDao;
+import nurgling.db.service.StationQualityService;
+import nurgling.tools.StationCatalog;
 import nurgling.i18n.L10n;
 import nurgling.tools.ItemIcons;
 import nurgling.tools.StorageClassifier;
@@ -61,6 +64,8 @@ public class StashView extends Widget {
         public final List<StorageItemDao.StorageItemData> rows = new ArrayList<>();
         public final List<StorageItemDao.StorageItemData> bulk = new ArrayList<>();
         public String bulkUnit; // of the first barrel row, null with none
+        /** Inspected stations of this type, for the Structures tab; empty for items. */
+        public final List<StationQualityDao.Station> stations = new ArrayList<>();
         /** Character -> how many it carries. Not counted in the slot: they can't be fetched. */
         public final Map<String, Integer> onCharacters = new TreeMap<>();
 
@@ -120,6 +125,12 @@ public class StashView extends Widget {
                 }
                 for (StorageItemDao.StorageItemData r : Stock.passing(stock.bulk, minQ))
                     q = Math.max(q, r.getQuality());
+                for (StationQualityDao.Station st : stock.stations) {
+                    if (st.quality >= minQ) {
+                        n++;
+                        q = Math.max(q, st.quality);
+                    }
+                }
             }
             this.count = n;
             this.bulkAmount = stock == null ? 0 : stock.bulkAmount(minQ);
@@ -177,8 +188,15 @@ public class StashView extends Widget {
     private Object tipKey;
     private Tex tipTex;
 
+    /** Station type -> its inspected stations, for the Structures tab. */
+    private volatile Map<String, Stock> stationStock = Collections.emptyMap();
+    private long stationVersion = -1;
+    /** Whether a station's grid counts, from the window's "only village" setting. */
+    private volatile java.util.function.LongPredicate stationFilter = g -> true;
+
     public StashView(Coord sz, Consumer<String> openInList) {
         super(sz);
+        StationCatalog.registerIcons();
         this.layout = StashLayout.load();
         this.openInList = openInList;
         this.active = layout.tabs.isEmpty() ? null : layout.tabs.get(0);
@@ -207,6 +225,36 @@ public class StashView extends Widget {
         dirty = true;
     }
 
+    /** Which grids' stations show; the window passes its village filter. */
+    public void setStationFilter(java.util.function.LongPredicate filter) {
+        stationFilter = filter;
+        StationQualityService stations = stationService();
+        if (stations != null)
+            setStations(stations.all());
+    }
+
+    private void setStations(List<StationQualityDao.Station> all) {
+        Map<String, Stock> map = new HashMap<>();
+        for (StationQualityDao.Station st : all) {
+            String name = StationCatalog.name(st.res);
+            if (name == null || !stationFilter.test(st.gridId))
+                continue;
+            map.computeIfAbsent(name, Stock::new).stations.add(st);
+        }
+        for (Stock s : map.values())
+            s.stations.sort((a, b) -> Double.compare(b.quality, a.quality));
+        stationStock = map;
+        dirty = true;
+    }
+
+    private static StationQualityService stationService() {
+        return nurgling.NCore.databaseManager == null ? null : nurgling.NCore.databaseManager.getStationQualityService();
+    }
+
+    private static boolean structures(StashLayout.Tab tab) {
+        return tab != null && tab.category() == StorageClassifier.Category.STRUCTURES;
+    }
+
     public void setSearch(String text) {
         search = text == null ? "" : text.toLowerCase(Locale.ROOT);
         dirty = true;
@@ -222,6 +270,11 @@ public class StashView extends Widget {
     @Override
     public void tick(double dt) {
         super.tick(dt);
+        StationQualityService stations = stationService();
+        if (stations != null && stations.version() != stationVersion) {
+            stationVersion = stations.version();
+            setStations(stations.all());
+        }
         if (!builtWithCatalog && ItemIcons.ready())
             dirty = true; // categories computed before the catalogue loaded were guesses
         if (pendingMenu != null) {
@@ -263,6 +316,13 @@ public class StashView extends Widget {
         List<Stock> out = new ArrayList<>();
         if (cat == null)
             return out;
+        if (cat == StorageClassifier.Category.STRUCTURES) {
+            for (Stock s : stationStock.values())
+                if (s.stations.stream().anyMatch(st -> st.quality >= minQ))
+                    out.add(s);
+            out.sort(Comparator.<Stock>comparingDouble(s -> s.stations.get(0).quality).reversed().thenComparing(s -> s.name));
+            return out;
+        }
         for (Stock s : stock.values()) {
             if (StorageClassifier.classify(s.name) != cat || (tab.pinned && tab.find(s.name) != null))
                 continue;
@@ -407,7 +467,8 @@ public class StashView extends Widget {
                 drawCell(pg, cell, at, mouse != null && mouse.isect(cell.c, CELL));
         }
         if (cells.isEmpty()) {
-            String key = stock.isEmpty() ? "storage.stash.no_data" : "storage.stash.empty_tab";
+            String key = structures(active) ? (stationService() == null ? "storage.stash.stations_unavailable"
+                    : "storage.stash.no_stations") : stock.isEmpty() ? "storage.stash.no_data" : "storage.stash.empty_tab";
             pg.image(text(key, infoFont, L10n.get(key)), Coord.of(UI.scale(4), UI.scale(6)));
         }
         super.draw(g);
@@ -577,6 +638,10 @@ public class StashView extends Widget {
             return true;
         }
         Cell cell = cellAt(ev.c);
+        if (cell != null && cell.stock != null && !cell.stock.stations.isEmpty()) {
+            openStations(cell.stock);
+            return true;
+        }
         if (cell != null) {
             if (ev.b == 1)
                 openInList.accept(cell.name);
@@ -601,6 +666,15 @@ public class StashView extends Widget {
             return tipTex;
         List<java.awt.image.BufferedImage> lines = new ArrayList<>();
         lines.add(titleFont.render(cell.name).img);
+        if (cell.stock != null && !cell.stock.stations.isEmpty()) {
+            List<StationQualityDao.Station> all = cell.stock.stations;
+            for (int i = 0; i < all.size() && i < MAX_STATION_LINES; i++)
+                lines.add(tipFont.render(stationLine(all.get(i))).img);
+            if (all.size() > MAX_STATION_LINES)
+                lines.add(tipHintFont.render(L10n.get("storage.stash.stations_more", all.size() - MAX_STATION_LINES)).img);
+            lines.add(tipHintFont.render(L10n.get("storage.stash.stations_hint")).img);
+            return stationTip(cell, lines);
+        }
         if (cell.bulk()) {
             lines.add(tipFont.render(Utils.odformat2(cell.bulkAmount, 2) + " " + cell.stock.bulkUnit).img);
             if (cell.count > 0)
@@ -844,6 +918,43 @@ public class StashView extends Widget {
             rows = Stock.passing(cell.stock.bulk, minQ);
         NStorageItemsWidget.GroupedItem item = new NStorageItemsWidget.GroupedItem(cell.stock.name, -1, rows.size(), rows);
         NStorageItemsWidget.requestTake(item, rows);
+    }
+
+    private static final int MAX_STATION_LINES = 12;
+
+    private Tex stationTip(Cell cell, List<java.awt.image.BufferedImage> lines) {
+        if (tipTex != null)
+            tipTex.dispose();
+        tipKey = cell;
+        tipTex = new TexI(ItemInfo.catimgs(UI.scale(2), lines.toArray(new java.awt.image.BufferedImage[0])));
+        return tipTex;
+    }
+
+    /** "q87 · Smithy · Karasique · 2 d ago" */
+    private static String stationLine(StationQualityDao.Station st) {
+        String area = StationAreas.name(st);
+        return L10n.get("storage.stash.station_line", (int) Math.round(st.quality),
+                area != null ? area : L10n.get("storage.stash.no_area"),
+                st.inspectedBy != null ? st.inspectedBy : "?", nurgling.iteminfo.NBestSeenInfo.ago(st.inspectedAt));
+    }
+
+    private StationListWindow stationWnd;
+
+    /** List every station of the type in its own window, beside the Storage window. */
+    private void openStations(Stock type) {
+        if (stationWnd != null && stationWnd.parent != null) {
+            stationWnd.setType(type.name);
+            stationWnd.raise();
+            return;
+        }
+        stationWnd = new StationListWindow(type.name, name -> {
+            Stock s = stationStock.get(name);
+            return s == null ? null : s.stations;
+        });
+        Window owner = getparent(Window.class);
+        Coord at = owner != null ? owner.c.add(owner.sz.x, 0) : NUtils.getGameUI().sz.div(2).sub(stationWnd.sz.div(2));
+        NUtils.getGameUI().add(stationWnd, at);
+        stationWnd.raise();
     }
 
     private void changed() {

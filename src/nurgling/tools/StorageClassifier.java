@@ -28,6 +28,8 @@ public final class StorageClassifier {
         DAIRY("dairy", "Chicken Egg"),
         KITCHEN("kitchen", "Flour"),
         TOOLS("tools", "Pickaxe"),
+        /** Crafting stations by inspected quality (station_qualities); no item is ever sorted here. */
+        STRUCTURES("structures", "Anvil"),
         OTHER("other", "Branch");
 
         public final String id;

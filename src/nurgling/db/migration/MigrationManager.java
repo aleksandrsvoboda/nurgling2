@@ -21,7 +21,7 @@ public class MigrationManager {
      * and this older client may not understand the new columns/tables; we
      * refuse to sync in that case rather than write incompatible rows.
      */
-    public static final int CLIENT_MAX_SCHEMA_VERSION = 16;
+    public static final int CLIENT_MAX_SCHEMA_VERSION = 17;
 
     /** Version of the migration that creates kin_secrets; optional, see {@link Migration#optional}. */
     public static final int MIGRATION_KIN_SECRETS = 9;
@@ -46,6 +46,9 @@ public class MigrationManager {
 
     /** Version of the migration that creates item_records; optional, see {@link Migration#optional}. */
     public static final int MIGRATION_ITEM_RECORDS = 16;
+
+    /** Version of the migration that creates station_qualities; optional, see {@link Migration#optional}. */
+    public static final int MIGRATION_STATION_QUALITIES = 17;
 
     public static class SchemaTooNewException extends SQLException {
         public final int clientVersion;
@@ -795,6 +798,32 @@ public class MigrationManager {
                     "SELECT name, MAX(quality), 'storage', ? FROM storageitems WHERE quality > 0 GROUP BY name",
                     System.currentTimeMillis());
                 System.out.println("Created item_records table, " + rows + " record(s) from storage");
+            }
+        });
+
+        /* Optional: station_qualities backs only the inspected quality of crafting stations. Without it
+         * inspecting works as before and nothing is stored. */
+        migrations.add(new Migration(MIGRATION_STATION_QUALITIES, "Create station_qualities table for inspected crafting stations", true) {
+            @Override
+            public void run(DatabaseAdapter adapter) throws SQLException {
+                if (adapter.tableExists("station_qualities")) {
+                    return;
+                }
+                createTable(adapter, "station_qualities",
+                    "CREATE TABLE station_qualities (" +
+                    /* The gob's storage hash: resource + grid + spot, as the storage index keys containers. */
+                    "hash VARCHAR(64) PRIMARY KEY, " +
+                    "res VARCHAR(255) NOT NULL, " +
+                    /* The latest inspect wins: a station rebuilt on the same spot gets its new quality. */
+                    "quality DOUBLE PRECISION NOT NULL, " +
+                    /* Where it stands, like containers: to walk to it and name its area. */
+                    "grid_id BIGINT NOT NULL, " +
+                    "coord VARCHAR(255) NOT NULL, " +
+                    "inspected_by VARCHAR(255), " +
+                    /* Epoch ms on the inspector's clock; only ever shown as an age. */
+                    "inspected_at BIGINT NOT NULL" +
+                    ")");
+                System.out.println("Created station_qualities table");
             }
         });
 
