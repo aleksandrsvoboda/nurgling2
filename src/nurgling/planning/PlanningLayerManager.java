@@ -460,7 +460,12 @@ public class PlanningLayerManager implements ProfileAwareService, PlanningServic
             layer.markDirty(PlanningFieldGroup.STRUCTURE);
             markDirty();
         }
-        if (isDbMode()) dbService().saveLayerAsync(layer, profileOrGlobal());
+        if (isDbMode()) {
+            dbService().saveLayerAsync(layer, profileOrGlobal()).exceptionally(ex -> {
+                System.out.println("[Planning] saving layer " + layer.id + " (" + layer.name + ") failed: " + ex);
+                return null;
+            });
+        }
         return layer;
     }
 

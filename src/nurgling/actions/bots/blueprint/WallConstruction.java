@@ -410,12 +410,16 @@ final class WallConstruction
         // "Place cornerpost" walks the character to the post's cell by itself and snags on the wall:
         // stand on that cell first. Everything else is used from next to its source piece.
         boolean onCell = want.equals("place post");
-        Coord2d goal = onCell ? toC : src.rc;
-        PathFinder pf = onCell ? new PathFinder(toC) : new PathFinder(src);
+        // Extend and Prepare for gate: the server walks the character from where it stands to the new
+        // sign along the run, and it snags on the post when it starts on the far side. Stand on the
+        // run's first cell, next to the source piece.
+        boolean onRun = want.equals("extend") || want.equals("prepare gate");
+        Coord2d goal = onCell ? toC : onRun ? WallTopology.centre(srcTile.add(d)) : src.rc;
+        PathFinder pf = (onCell || onRun) ? new PathFinder(goal) : new PathFinder(src);
         // Hard mode looks the target gob up by id: only for a gob, never for a bare cell.
-        pf.isHardMode = !onCell;
+        pf.isHardMode = !(onCell || onRun);
         boolean walked = pf.run(gui).IsSuccess();
-        System.out.println("[WallBuilder] nav: to " + (onCell ? "the post's cell " : src.ngob.name + " ") + goal + " "
+        System.out.println("[WallBuilder] nav: to " + (onCell ? "the post's cell " : onRun ? "the run's first cell " : src.ngob.name + " ") + goal + " "
                 + (walked ? "ok" : "FAILED") + ", player at " + playerAt() + " (" + String.format("%.1f", goal.dist(playerAt())) + " away)");
         if (!walked)
             return L10n.get("bbuilder.reason.cant_walk");

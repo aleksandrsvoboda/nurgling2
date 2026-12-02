@@ -17,6 +17,7 @@ import java.util.Base64;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -390,9 +391,45 @@ public class PlanningService {
         }
     }
 
+    /**
+     * Ghosts whose layer row is not in the database would be dropped on load. A layer whose row was
+     * never saved (its async save failed) is recreated under its own id, so the ghosts come back; the
+     * ghosts of a deleted layer are deleted too. Both are logged.
+     */
+    private void recoverOrphanLayers(TreeSnapshot snap, String profile) throws SQLException {
+        Set<String> known = new HashSet<>();
+        for (PlanningLayer l : snap.layers) known.add(l.id);
+        Map<String, Integer> orphans = new LinkedHashMap<>();
+        for (Map.Entry<String, String> e : snap.ghostLayerByGhostId.entrySet())
+            if (e.getValue() != null && !known.contains(e.getValue())) orphans.merge(e.getValue(), 1, Integer::sum);
+        if (orphans.isEmpty()) return;
+        Map<String, PlanningLayerDao.VersionInfo> versions = databaseManager.executeOperation(
+            a -> layerDao.getAllVersions(a, profile));
+        int n = 0;
+        for (Map.Entry<String, Integer> o : orphans.entrySet()) {
+            String layerId = o.getKey();
+            PlanningLayerDao.VersionInfo info = versions.get(layerId);
+            if (info != null && info.tombstoned) {
+                System.out.println("[Planning] " + o.getValue() + " ghost(s) of deleted layer " + layerId + ": deleting them");
+                for (Map.Entry<String, String> e : snap.ghostLayerByGhostId.entrySet())
+                    if (layerId.equals(e.getValue())) deleteGhost(e.getKey(), profile);
+                continue;
+            }
+            PlanningLayer layer = new PlanningLayer(layerId, "Recovered " + (++n), true, null);
+            layer.orderIndex = snap.layers.size();
+            layer.markDirty(PlanningFieldGroup.IDENTITY);
+            layer.markDirty(PlanningFieldGroup.STRUCTURE);
+            saveLayer(layer, profile);
+            snap.layers.add(layer);
+            System.out.println("[Planning] layer " + layerId + " was never saved; recreated as \"" + layer.name
+                + "\" with its " + o.getValue() + " ghost(s)");
+        }
+    }
+
     private void runBulkLoad(String profile, String sessionId) throws SQLException {
         long t0 = System.currentTimeMillis();
         TreeSnapshot snap = loadAll(profile);
+        recoverOrphanLayers(snap, profile);
         System.out.println("Planning sync: bulk-loaded " + snap.folders.size() + " folders, "
             + snap.layers.size() + " layers, " + snap.ghosts.size() + " ghosts in "
             + (System.currentTimeMillis() - t0) + "ms (session=" + sessionId + ")");
