@@ -424,8 +424,19 @@ final class WallConstruction
         Coord2d goal;
         if (onCell)
         {
+            // The post's own cell; when that can't be reached, a cell right next to it (either side,
+            // then beyond): from there the game's own walk to the post is a single tile.
+            Coord side = Coord.of(-d.y, d.x);
+            Coord[] tries = {step.to(), step.to().add(side), step.to().sub(side), step.to().add(d)};
             goal = toC;
-            walked = new PathFinder(goal).run(gui).IsSuccess();
+            walked = false;
+            for (Coord t : tries)
+            {
+                goal = WallTopology.centre(t);
+                walked = new PathFinder(goal).run(gui).IsSuccess();
+                if (walked) break;
+                System.out.println("[WallBuilder] nav: cell " + t + " unreachable, player at " + playerAt());
+            }
         } else if (beside)
         {
             Coord first = buildGate ? run.inside.get(run.inside.size() / 2) : srcTile.add(d);
