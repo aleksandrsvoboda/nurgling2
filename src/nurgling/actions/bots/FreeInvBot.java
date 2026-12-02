@@ -10,7 +10,9 @@ public class FreeInvBot implements Action {
 
     @Override
     public Results run(NGameUI gui) throws InterruptedException {
-        new FreeInventory2(new NContext(gui)).run(gui);
+        FreeInventory2 free = new FreeInventory2(new NContext(gui));
+        free.useTrash = true;
+        free.run(gui);
         return Results.SUCCESS();
     }
 }

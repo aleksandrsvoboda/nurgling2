@@ -25,6 +25,9 @@ public class FreeInventory2 implements Action
 
     HashSet<String> targets = new HashSet<>();
 
+    /** When set, what routing leaves behind goes to the Trash storage areas (see TransferToTrash). */
+    public boolean useTrash = false;
+
     @Override
     public Results run(NGameUI gui) throws InterruptedException
     {
@@ -86,11 +89,13 @@ public class FreeInventory2 implements Action
             String name = context.outKey((NGItem)item.item, quality);
             if(context.addOutItem(name, null, quality)) {
                 targets.add(name);
-            } else {
             }
         }
 
         new TransferItems2(context, targets).run(gui);
+
+        if (useTrash)
+            new TransferToTrash(context).run(gui);
 
         return Results.SUCCESS();
     }

@@ -138,6 +138,7 @@ public class Specialisation extends Window
         soilDump,
         paving,
         trees,
+        trash,
         /* Per-burner fuel zones. The material stays in the subtype; see FuelZones, which is
          * the table these are registered and resolved from. Plain "fuel" above remains the
          * shared fallback for any burner without its own zone. */
@@ -267,6 +268,9 @@ public class Specialisation extends Window
 
         // Stone paving zone (subtype = stone type to lay, e.g. Soapstone, Diabase)
         specialisation.add(new SpecialisationItem(SpecName.paving.toString(),"Stone Paving",Resource.loadsimg("nurgling/categories/paving")));
+
+        // Catch-all for items no area lists: Free Inventory puts them here
+        specialisation.add(new SpecialisationItem(SpecName.trash.toString(),"Trash storage",Resource.loadsimg("nurgling/categories/trash")));
 
         // Per-burner fuel zones. They all share the Fuel icon and are told apart by name, so
         // adding one is a single row in FuelZones rather than a line here.
