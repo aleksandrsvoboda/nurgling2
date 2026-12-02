@@ -81,6 +81,8 @@ public class PlanningLayerManager implements ProfileAwareService, PlanningServic
     private final Map<String, Boolean> localVisibility = new HashMap<>();
     private String activeLayerId;
     private String genus;
+    /** The last save of each layer row; a ghost is written only after its layer's row is. */
+    private final Map<String, java.util.concurrent.CompletableFuture<Void>> layerSaves = new java.util.concurrent.ConcurrentHashMap<>();
     private String configPath;     // tree file (file mode only)
     private String viewPath;       // local view file (always)
     private boolean dirty = false;
@@ -460,12 +462,9 @@ public class PlanningLayerManager implements ProfileAwareService, PlanningServic
             layer.markDirty(PlanningFieldGroup.STRUCTURE);
             markDirty();
         }
-        if (isDbMode()) {
-            dbService().saveLayerAsync(layer, profileOrGlobal()).exceptionally(ex -> {
-                System.out.println("[Planning] saving layer " + layer.id + " (" + layer.name + ") failed: " + ex);
-                return null;
-            });
-        }
+        boolean db = isDbMode();
+        System.out.println("[Planning] new layer " + layer.id + " (" + name + "), db mode " + db);
+        if (db) saveLayerRow(layer, profileOrGlobal());
         return layer;
     }
 
@@ -647,11 +646,23 @@ public class PlanningLayerManager implements ProfileAwareService, PlanningServic
             if (effectiveVisibleUnlocked(layer)) materializeOne(g, glob);
         }
         if (isDbMode()) {
-            // Failures used to vanish with the future: say so, or a ghost is quietly lost on restart.
-            dbService().saveGhostAsync(g, layer.id, profileOrGlobal()).exceptionally(ex -> {
-                System.out.println("[Planning] saving ghost " + g.id + " (" + g.resName + ") failed: " + ex);
-                return null;
-            });
+            String profile = profileOrGlobal();
+            // A ghost whose layer row is missing is dropped on the next load, so the row goes first:
+            // wait for its save when one is running, write it when it never was.
+            java.util.concurrent.CompletableFuture<Void> before = layerSaves.get(layer.id);
+            if (layer.baselineVersion <= 0 && (before == null || before.isDone())) {
+                System.out.println("[Planning] layer " + layer.id + " (" + layer.name + ") has no saved row; saving it before ghost " + g.id);
+                layer.markDirty(PlanningFieldGroup.IDENTITY);
+                layer.markDirty(PlanningFieldGroup.STRUCTURE);
+                before = saveLayerRow(layer, profile);
+            }
+            PlanningService svc = dbService();
+            (before != null ? before : java.util.concurrent.CompletableFuture.<Void>completedFuture(null))
+                .thenCompose(v -> svc.saveGhostAsync(g, layer.id, profile))
+                .exceptionally(ex -> {
+                    System.out.println("[Planning] saving ghost " + g.id + " (" + g.resName + ") failed: " + ex);
+                    return null;
+                });
         }
         return g;
     }
@@ -914,13 +925,26 @@ public class PlanningLayerManager implements ProfileAwareService, PlanningServic
         return (genus != null && !genus.isEmpty()) ? genus : "global";
     }
 
+    /** Writes a layer's row and logs how that went; ghost saves of the layer wait for it. */
+    private java.util.concurrent.CompletableFuture<Void> saveLayerRow(PlanningLayer layer, String profile) {
+        java.util.concurrent.CompletableFuture<Void> f = dbService().saveLayerAsync(layer, profile).handle((v, ex) -> {
+            if (ex != null)
+                System.out.println("[Planning] saving layer " + layer.id + " (" + layer.name + ") failed: " + ex);
+            else
+                System.out.println("[Planning] layer " + layer.id + " (" + layer.name + ") saved, version " + layer.version + ", profile " + profile);
+            return null;
+        });
+        layerSaves.put(layer.id, f);
+        return f;
+    }
+
     private void pushNodeAsync(PlanningNode n) {
         if (!isDbMode() || n == null) return;
         String profile = profileOrGlobal();
         if (n instanceof PlanningFolder) {
             dbService().saveFolderAsync((PlanningFolder) n, profile);
         } else if (n instanceof PlanningLayer) {
-            dbService().saveLayerAsync((PlanningLayer) n, profile);
+            saveLayerRow((PlanningLayer) n, profile);
         }
     }
 
