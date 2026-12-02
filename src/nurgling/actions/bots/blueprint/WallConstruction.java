@@ -147,7 +147,7 @@ final class WallConstruction
                 // A wall sign with nothing in it vanishes once the player walks off: bring the
                 // materials first, so the first Build puts something in it.
                 Map<String, Integer> need = BuildRecipes.readFromWindow(kind.post);
-                String short_ = stockUp((need != null) ? need : kind.firstPostCost, seed.ghost);
+                String short_ = stockUp((need != null) ? need : kind.firstPostCost, topo.remainingCost(), seed.ghost);
                 if (short_ != null)
                     seed.skip(short_);
                 else
@@ -406,7 +406,7 @@ final class WallConstruction
             return L10n.get("bbuilder.reason.blocked", NBasePlannerWidget.shortName(blocker.ngob.name));
 
         String stepKey = kind.id + "/" + want + "/" + tiles;
-        String short_ = stockUp(needFor(kind, run, want, stepKey, tiles), anchor);
+        String short_ = stockUp(needFor(kind, run, want, stepKey, tiles), topo.remainingCost(), anchor);
         if (short_ != null) return short_;
         src = GhostConstruction.realGobAt(gui, srcC);
         if (src == null) return L10n.get("wall.reason.no_post");
@@ -424,19 +424,9 @@ final class WallConstruction
         Coord2d goal;
         if (onCell)
         {
-            // The post's own cell; when that can't be reached, a cell right next to it (either side,
-            // then beyond): from there the game's own walk to the post is a single tile.
-            Coord side = Coord.of(-d.y, d.x);
-            Coord[] tries = {step.to(), step.to().add(side), step.to().sub(side), step.to().add(d)};
+            // Walking, the menu and the placing are tried from several cells: placePostFromAround.
             goal = toC;
-            walked = false;
-            for (Coord t : tries)
-            {
-                goal = WallTopology.centre(t);
-                walked = new PathFinder(goal).run(gui).IsSuccess();
-                if (walked) break;
-                System.out.println("[WallBuilder] nav: cell " + t + " unreachable, player at " + playerAt());
-            }
+            walked = true;
         } else if (beside)
         {
             Coord first = buildGate ? run.inside.get(run.inside.size() / 2) : srcTile.add(d);
@@ -463,14 +453,16 @@ final class WallConstruction
         if (!walked)
             return L10n.get("bbuilder.reason.cant_walk");
 
-        String err = openCursor(src, want);
-        if (err != null) return err;
-
         String placed;
         if (onCell)
-            placed = placePost(kind, srcC, toC);
-        else
+        {
+            placed = placePostFromAround(kind, step, d, srcC, toC);
+        } else
+        {
+            String err = openCursor(src, want);
+            if (err != null) return err;
             placed = buildGate ? placeGate(run, fromC, toC, outward) : placeLine(run, step, srcC, d, tiles, want);
+        }
         if (placed != null)
         {
             buildings.cancelPlacing();
@@ -667,19 +659,27 @@ final class WallConstruction
      * nothing in it disappears as soon as the player walks off for materials. Null when something
      * is carried (or the cost is unknown, so the window will say), else why not.
      */
-    private String stockUp(Map<String, Integer> need, PlanningGhost back) throws InterruptedException
+    private String stockUp(Map<String, Integer> need, Map<String, Integer> wholeWall, PlanningGhost back) throws InterruptedException
     {
         if (need == null || need.isEmpty()) return null;
-        Map<String, Integer> want = new LinkedHashMap<>();
+        boolean short_ = false;
         for (Map.Entry<String, Integer> e : need.entrySet())
+            if (MaterialFetcher.countInInventory(gui, e.getKey()) < e.getValue()) short_ = true;
+        if (short_)
         {
-            int miss = e.getValue() - MaterialFetcher.countInInventory(gui, e.getKey());
-            if (miss > 0) want.put(e.getKey(), miss);
-        }
-        if (!want.isEmpty())
-        {
+            // A trip anyway: bring what the rest of the wall takes, as much as fits, not just this step.
+            Map<String, Integer> want = new LinkedHashMap<>();
+            Map<String, Integer> target = new LinkedHashMap<>(need);
+            if (wholeWall != null)
+                wholeWall.forEach((k, v) -> target.merge(k, v, Math::max));
+            for (Map.Entry<String, Integer> e : target.entrySet())
+            {
+                int miss = e.getValue() - MaterialFetcher.countInInventory(gui, e.getKey());
+                if (miss > 0) want.put(e.getKey(), miss);
+            }
             List<String> empty = fetcher.fetch(gui, want);
-            System.out.println("[WallBuilder] stocked up for " + need + (empty.isEmpty() ? "" : ", none found: " + empty));
+            System.out.println("[WallBuilder] stocked up for " + need + " (rest of the wall " + wholeWall + "), carrying "
+                    + carried(target.keySet()) + (empty.isEmpty() ? "" : ", none found: " + empty));
             boolean back_ = buildings.goTo(back);
             System.out.println("[WallBuilder] nav: back to the wall " + (back_ ? "ok" : "FAILED") + ", player at " + playerAt()
                     + ", ghost at " + plan.worldPosOf(back));
@@ -691,6 +691,14 @@ final class WallConstruction
         return gui.getInventory().getFreeSpace() == 0
                 ? L10n.get("bbuilder.reason.inventory_full")
                 : L10n.get("bbuilder.reason.no_material", String.join(", ", need.keySet()));
+    }
+
+    private String carried(Collection<String> materials) throws InterruptedException
+    {
+        StringBuilder b = new StringBuilder();
+        for (String m : materials)
+            b.append(b.length() > 0 ? ", " : "").append(MaterialFetcher.countInInventory(gui, m)).append(' ').append(m);
+        return b.toString();
     }
 
     /** A planner ghost of the run, to find its signs again after the map origin moves. */
@@ -869,6 +877,39 @@ final class WallConstruction
         if (step.x > 0) return 2;
         if (step.y > 0) return 4;
         return 8;
+    }
+
+    /**
+     * "Place cornerpost" from the last segment, standing first on the post's cell, then beside it
+     * (either side), then beyond it, until a sign goes up: where the game wants the character
+     * depends on the walls around the spot (a wall on the other side made the cell itself fail).
+     * Null when a sign is up, else the last reason.
+     */
+    private String placePostFromAround(Kind kind, WallTopology.Step step, Coord d, Coord2d segC, Coord2d postC)
+            throws InterruptedException
+    {
+        Coord side = Coord.of(-d.y, d.x);
+        Coord post = step.to();
+        Coord[] tries = {post, post.add(side), post.sub(side), post.add(d)};
+        String why = L10n.get("bbuilder.reason.cant_walk");
+        for (Coord t : tries)
+        {
+            Coord2d at = WallTopology.centre(t);
+            if (!new PathFinder(at).run(gui).IsSuccess())
+            {
+                System.out.println("[WallBuilder] place post: cell " + t + " unreachable, player at " + playerAt());
+                continue;
+            }
+            Gob seg = GhostConstruction.realGobAt(gui, segC);
+            if (seg == null) return L10n.get("wall.reason.no_post");
+            String err = openCursor(seg, "place post");
+            if (err != null) return err;
+            why = placePost(kind, segC, postC);
+            System.out.println("[WallBuilder] place post standing on " + t + (t.equals(post) ? " (the post's cell)" : "")
+                    + ": " + ((why == null) ? "sign up" : why));
+            if (why == null) return null;
+        }
+        return why;
     }
 
     /**
