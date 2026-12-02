@@ -591,7 +591,7 @@ public class MiniMap extends Widget
 	    NGameUI gui = NUtils.getGameUI();
 	    if(gui != null && gui.mapfile != null && gui.mapfile.view != null && gui.mapfile.view.sessloc != null) {
 		MiniMap.Location loc = gui.mapfile.view.sessloc;
-		if(gui.questinfo != null && gui.mapfile.playerSegmentId() == marker.seg && marker instanceof SMarker && NParser.checkName(((SMarker)marker).res.name,"small/bush","small/bumling")) {
+		if(gui.questinfo != null && gui.mapfile.playerSegmentId() == marker.seg && marker instanceof SMarker && nurgling.widgets.NQuestInfo.isGiverMarker(((SMarker)marker).res.name)) {
 		    Coord2d tmp = marker.tc.sub(loc.tc).mul(tilesz).add(tilesz.div(2));
 		    gui.questinfo.addMarkerCoord(tmp,((SMarker)marker).nm,marker.seg);
 		}

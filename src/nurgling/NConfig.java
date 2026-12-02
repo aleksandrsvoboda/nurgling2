@@ -240,6 +240,8 @@ public class NConfig
         buttonStyle,
         newUi,
         showQuestGiverNames,
+        questGiverMapStatus,
+        questGiverMapDim,
         showThingwallNames,
         showPartyMemberNames,
         trackingVectors,
@@ -697,6 +699,8 @@ public class NConfig
         
         // Map marker name display settings
         conf.put(Key.showQuestGiverNames, true);
+        conf.put(Key.questGiverMapStatus, true);
+        conf.put(Key.questGiverMapDim, true);
         conf.put(Key.showThingwallNames, true);
         conf.put(Key.showPartyMemberNames, true);
         

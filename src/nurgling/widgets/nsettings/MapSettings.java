@@ -9,6 +9,8 @@ public class MapSettings extends Panel {
     // Temporary settings structure
     private static class MapSettingsData {
         boolean showQuestGiverNames;
+        boolean questGiverMapStatus;
+        boolean questGiverMapDim;
         boolean showThingwallNames;
         boolean showPartyMemberNames;
         boolean trackingVectors;
@@ -19,6 +21,8 @@ public class MapSettings extends Panel {
     
     // Marker name checkboxes
     private CheckBox showQuestGiverNames;
+    private CheckBox questGiverMapStatus;
+    private CheckBox questGiverMapDim;
     private CheckBox showThingwallNames;
     private CheckBox showPartyMemberNames;
     private CheckBox trackingVectors;
@@ -57,6 +61,20 @@ public class MapSettings extends Panel {
                 a = val;
             }
         }, prev.pos("bl").adds(0, 10));
+
+        prev = questGiverMapStatus = content.add(new CheckBox(L10n.get("map.quest_giver_status")) {
+            public void set(boolean val) {
+                tempSettings.questGiverMapStatus = val;
+                a = val;
+            }
+        }, prev.pos("bl").adds(0, 5));
+
+        prev = questGiverMapDim = content.add(new CheckBox(L10n.get("map.quest_giver_dim")) {
+            public void set(boolean val) {
+                tempSettings.questGiverMapDim = val;
+                a = val;
+            }
+        }, prev.pos("bl").adds(0, 5));
         
         prev = showThingwallNames = content.add(new CheckBox(L10n.get("map.thingwall_names")) {
             public void set(boolean val) {
@@ -103,6 +121,8 @@ public class MapSettings extends Panel {
     public void load() {
         // Load marker name settings
         tempSettings.showQuestGiverNames = getBool(NConfig.Key.showQuestGiverNames);
+        tempSettings.questGiverMapStatus = getBool(NConfig.Key.questGiverMapStatus);
+        tempSettings.questGiverMapDim = getBool(NConfig.Key.questGiverMapDim);
         tempSettings.showThingwallNames = getBool(NConfig.Key.showThingwallNames);
         tempSettings.showPartyMemberNames = getBool(NConfig.Key.showPartyMemberNames);
         tempSettings.trackingVectors = getBool(NConfig.Key.trackingVectors);
@@ -110,6 +130,8 @@ public class MapSettings extends Panel {
 
         // Update UI components
         showQuestGiverNames.a = tempSettings.showQuestGiverNames;
+        questGiverMapStatus.a = tempSettings.questGiverMapStatus;
+        questGiverMapDim.a = tempSettings.questGiverMapDim;
         showThingwallNames.a = tempSettings.showThingwallNames;
         showPartyMemberNames.a = tempSettings.showPartyMemberNames;
         trackingVectors.a = tempSettings.trackingVectors;
@@ -120,6 +142,8 @@ public class MapSettings extends Panel {
     public void save() {
         // Save marker name settings
         NConfig.set(NConfig.Key.showQuestGiverNames, tempSettings.showQuestGiverNames);
+        NConfig.set(NConfig.Key.questGiverMapStatus, tempSettings.questGiverMapStatus);
+        NConfig.set(NConfig.Key.questGiverMapDim, tempSettings.questGiverMapDim);
         NConfig.set(NConfig.Key.showThingwallNames, tempSettings.showThingwallNames);
         NConfig.set(NConfig.Key.showPartyMemberNames, tempSettings.showPartyMemberNames);
         NConfig.set(NConfig.Key.trackingVectors, tempSettings.trackingVectors);
