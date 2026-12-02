@@ -411,15 +411,35 @@ final class WallConstruction
         // stand on that cell first. Everything else is used from next to its source piece.
         boolean onCell = want.equals("place post");
         // Extend and Prepare for gate: the server walks the character from where it stands to the new
-        // sign along the run, and it snags on the post when it starts on the far side. Stand on the
-        // run's first cell, next to the source piece.
-        boolean onRun = want.equals("extend") || want.equals("prepare gate");
-        Coord2d goal = onCell ? toC : onRun ? WallTopology.centre(srcTile.add(d)) : src.rc;
-        PathFinder pf = (onCell || onRun) ? new PathFinder(goal) : new PathFinder(src);
-        // Hard mode looks the target gob up by id: only for a gob, never for a bare cell.
-        pf.isHardMode = !(onCell || onRun);
-        boolean walked = pf.run(gui).IsSuccess();
-        System.out.println("[WallBuilder] nav: to " + (onCell ? "the post's cell " : onRun ? "the run's first cell " : src.ngob.name + " ") + goal + " "
+        // sign; starting on the far side of the post it snags on the post, and standing on the run
+        // makes "That site is occupied". Stand beside the run's first cell, either side.
+        boolean beside = want.equals("extend") || want.equals("prepare gate");
+        boolean walked;
+        Coord2d goal;
+        if (onCell)
+        {
+            goal = toC;
+            walked = new PathFinder(goal).run(gui).IsSuccess();
+        } else if (beside)
+        {
+            Coord first = srcTile.add(d);
+            Coord side = Coord.of(-d.y, d.x);
+            goal = WallTopology.centre(first.add(side));
+            walked = new PathFinder(goal).run(gui).IsSuccess();
+            if (!walked)
+            {
+                goal = WallTopology.centre(first.sub(side));
+                walked = new PathFinder(goal).run(gui).IsSuccess();
+            }
+        } else
+        {
+            goal = src.rc;
+            PathFinder pf = new PathFinder(src);
+            // Hard mode looks the target gob up by id: only for a gob, never for a bare cell.
+            pf.isHardMode = true;
+            walked = pf.run(gui).IsSuccess();
+        }
+        System.out.println("[WallBuilder] nav: to " + (onCell ? "the post's cell " : beside ? "beside the run's first cell " : src.ngob.name + " ") + goal + " "
                 + (walked ? "ok" : "FAILED") + ", player at " + playerAt() + " (" + String.format("%.1f", goal.dist(playerAt())) + " away)");
         if (!walked)
             return L10n.get("bbuilder.reason.cant_walk");
