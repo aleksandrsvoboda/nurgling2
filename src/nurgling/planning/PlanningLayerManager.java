@@ -659,6 +659,10 @@ public class PlanningLayerManager implements ProfileAwareService, PlanningServic
 
     public boolean removeGhost(PlanningGhost g) {
         if (g == null) return false;
+        // Who removes ghosts (the user, a bot marking them built) is otherwise invisible after a restart.
+        StackTraceElement caller = Thread.currentThread().getStackTrace()[2];
+        System.out.println("[Planning] ghost removed: " + g.resName + " " + g.id + " by "
+                + caller.getClassName().substring(caller.getClassName().lastIndexOf('.') + 1) + "." + caller.getMethodName());
         String layerId;
         boolean removed = false;
         synchronized (treeLock) {
@@ -943,16 +947,21 @@ public class PlanningLayerManager implements ProfileAwareService, PlanningServic
                     roots.add(l);
                 }
             }
+            int orphaned = 0;
             for (PlanningGhost g : snap.ghosts) {
                 String layerId = snap.ghostLayerByGhostId.get(g.id);
-                if (layerId == null) continue;
+                if (layerId == null) { orphaned++; continue; }
                 PlanningNode parent = byId.get(layerId);
                 if (parent instanceof PlanningLayer) {
                     ((PlanningLayer) parent).ghosts.add(g);
                     ghostById.put(g.id, g);
                     layerByGhostId.put(g.id, layerId);
+                } else {
+                    orphaned++;
                 }
             }
+            if (orphaned > 0)
+                System.out.println("[Planning] full sync: " + orphaned + " ghost(s) dropped, their layer is not in the database");
             // Overlay this player's local visibility preferences (they're not
             // in the DB — service returned everything as visible=true).
             applyLocalVisibility();

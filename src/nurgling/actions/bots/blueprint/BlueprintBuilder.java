@@ -189,6 +189,8 @@ public class BlueprintBuilder implements Action
     private static void removeIfBuilt(NGameUI gui, PlanningLayerManager plan, GhostJob job, boolean removeBuilt)
     {
         if (job.status != GhostJob.Status.BUILT && job.status != GhostJob.Status.ALREADY_BUILT) return;
+        if (removeBuilt)
+            System.out.println("[BlueprintBuilder] " + job.status + ": removing ghost " + job.ghost.resName + " " + job.ghost.id);
         if (removeBuilt && plan.removeGhost(job.ghost) && gui.basePlanner != null)
             gui.basePlanner.refresh();
     }

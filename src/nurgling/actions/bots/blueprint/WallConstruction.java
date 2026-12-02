@@ -412,7 +412,8 @@ final class WallConstruction
         boolean onCell = want.equals("place post");
         Coord2d goal = onCell ? toC : src.rc;
         PathFinder pf = onCell ? new PathFinder(toC) : new PathFinder(src);
-        pf.isHardMode = true;
+        // Hard mode looks the target gob up by id: only for a gob, never for a bare cell.
+        pf.isHardMode = !onCell;
         boolean walked = pf.run(gui).IsSuccess();
         System.out.println("[WallBuilder] nav: to " + (onCell ? "the post's cell " : src.ngob.name + " ") + goal + " "
                 + (walked ? "ok" : "FAILED") + ", player at " + playerAt() + " (" + String.format("%.1f", goal.dist(playerAt())) + " away)");
