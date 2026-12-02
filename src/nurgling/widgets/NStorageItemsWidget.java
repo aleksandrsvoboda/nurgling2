@@ -471,6 +471,8 @@ public class NStorageItemsWidget extends Window {
         StorageItemService storageService = new StorageItemService(ui.core.databaseManager);
 
         loadRecords();
+        if (ui.core.databaseManager.getStationQualityService() != null)
+            ui.core.databaseManager.getStationQualityService().reloadAsync();
         storageService.loadAllStorageItemsAsync()
             .thenAccept(items -> {
                 villageChunks = storage.village();
@@ -522,8 +524,12 @@ public class NStorageItemsWidget extends Window {
         if (hiddenLabel != null)
             hiddenLabel.settext(hiddenCount > 0 ? L10n.get("storage.hidden_items", hiddenCount) : "");
         this.rawItems = visible;
-        if (stashView != null)
+        if (stashView != null) {
             stashView.setItems(visible);
+            Set<Long> village = villageChunks;
+            boolean filter = onlyVillage;
+            stashView.setStationFilter(g -> !filter || VillageStorage.inVillage(g, village));
+        }
         if (bestView != null)
             bestView.setStored(visible);
         processItems();

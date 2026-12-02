@@ -1313,6 +1313,20 @@ public class NGameUI extends GameUI
 
 
 
+    /** An inspected crafting station's quality goes to station_qualities; anything else is only labelled. */
+    private void recordStation(Gob gob, int q) {
+        if (gob.ngob == null || !nurgling.tools.StationCatalog.isStation(gob.ngob.name)
+                || !(Boolean) NConfig.get(NConfig.Key.ndbenable) || NCore.databaseManager == null)
+            return;
+        nurgling.db.service.StationQualityService stations = NCore.databaseManager.getStationQualityService();
+        String hash = gob.ngob.storageHash();
+        Coord at = gob.ngob.storageCoord();
+        if (stations == null || hash == null || at == null)
+            return;
+        stations.inspected(new nurgling.db.dao.StationQualityDao.Station(hash, gob.ngob.name, q,
+                gob.ngob.storageGridId(), at.toString(), chrid, System.currentTimeMillis()));
+    }
+
     public boolean msg(UI.Notice msg) {
         String text = msg.message();
         notices.add(text);
@@ -1324,7 +1338,9 @@ public class NGameUI extends GameUI
                 Matcher m = Pattern.compile("Quality: (\\d+)").matcher(text);
                 if(m.matches()) {
                     try {
-                        map.clickedGob.gob.addcustomol(new QualityOl(map.clickedGob.gob, Integer.parseInt(m.group(1))));
+                        int q = Integer.parseInt(m.group(1));
+                        map.clickedGob.gob.addcustomol(new QualityOl(map.clickedGob.gob, q));
+                        recordStation(map.clickedGob.gob, q);
                     } catch (NumberFormatException ignored) {
                     } finally {
                         map.clickedGob = null;

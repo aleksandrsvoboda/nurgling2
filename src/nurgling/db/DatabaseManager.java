@@ -35,6 +35,7 @@ public class DatabaseManager {
     private nurgling.db.service.TimerSyncService timerSyncService;
     private nurgling.db.service.ForageSyncService forageSyncService;
     private nurgling.db.service.ItemRecordService itemRecordService;
+    private nurgling.db.service.StationQualityService stationQualityService;
     private nurgling.db.service.FishLocationSeeder fishLocationSeeder;
     private nurgling.db.service.MapDbService mapDbService;
     private nurgling.db.service.VillagerService villagerService;
@@ -470,6 +471,14 @@ public class DatabaseManager {
                 + "the best quality seen per item is not recorded");
         }
 
+        /* Checked like the others. Without it inspected station qualities are not stored. */
+        boolean stationsOk = tableUsable("station_qualities");
+        this.stationQualityService = stationsOk ? new nurgling.db.service.StationQualityService(this) : null;
+        if (!stationsOk) {
+            System.err.println("[DatabaseManager] station_qualities unavailable; "
+                + "inspected station qualities are not stored");
+        }
+
         boolean mapOk = tableUsable("map_grids")
             && tableUsable("map_grid_placements")
             && tableUsable("map_markers");
@@ -592,6 +601,8 @@ public class DatabaseManager {
                 feature = "Forage find sharing";
             } else if (e.getKey() == nurgling.db.migration.MigrationManager.MIGRATION_ITEM_RECORDS) {
                 feature = "Best quality records";
+            } else if (e.getKey() == nurgling.db.migration.MigrationManager.MIGRATION_STATION_QUALITIES) {
+                feature = "Station quality records";
             } else {
                 feature = "Schema update " + e.getKey();
             }
@@ -885,6 +896,11 @@ public class DatabaseManager {
     }
 
     /** Null when the forage_finds table is missing or unreadable; finds then stay on their file. */
+    /** Null when station_qualities is missing or unreadable. */
+    public nurgling.db.service.StationQualityService getStationQualityService() {
+        return stationQualityService;
+    }
+
     /** Null when item_records is missing or unreadable. */
     public nurgling.db.service.ItemRecordService getItemRecordService() {
         return itemRecordService;
@@ -950,6 +966,7 @@ public class DatabaseManager {
         // Planner writes are queued on their own thread; let them land before the pool closes.
         if (planningService != null) planningService.flushWrites(10000);
         if (itemRecordService != null) itemRecordService.flushWrites(5000);
+        if (stationQualityService != null) stationQualityService.shutdown();
         shutdown = true;
         
         // Shutdown services first
