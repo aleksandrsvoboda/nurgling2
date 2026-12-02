@@ -784,6 +784,15 @@ public class DatabaseManager {
     }
 
     /**
+     * The database is on and was set up, whether or not a pooled connection is free right now.
+     * {@link #isReady()} also says false while every pooled connection is borrowed, so a caller
+     * that skips its write on false loses that write whenever the pool is busy.
+     */
+    public boolean isEnabled() {
+        return initialized && !shutdown && connectionPoolManager != null;
+    }
+
+    /**
      * Check if database is ready
      */
     public boolean isReady() {

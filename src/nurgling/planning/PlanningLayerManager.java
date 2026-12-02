@@ -135,7 +135,9 @@ public class PlanningLayerManager implements ProfileAwareService, PlanningServic
         try {
             Object v = NConfig.get(NConfig.Key.ndbenable);
             if (!(v instanceof Boolean) || !(Boolean) v) return false;
-            return NCore.databaseManager != null && NCore.databaseManager.isReady()
+            // Not isReady(): that is also false while the pool's connections are all in use, and a
+            // write skipped then (a wall click saves dozens of ghosts at once) is lost for good.
+            return NCore.databaseManager != null && NCore.databaseManager.isEnabled()
                 && NCore.databaseManager.getPlanningService() != null;
         } catch (Exception e) {
             return false;

@@ -39,6 +39,16 @@ public class PlanningService {
     private static final int MAX_OCC_RETRIES = 4;
 
     private final DatabaseManager databaseManager;
+    /**
+     * Every planner write goes through this one thread, in the order it was asked for: a burst
+     * (a wall click is dozens of ghosts) waits its turn instead of fighting the other syncs for
+     * the pool's few connections, and a layer's row is always written before its ghosts.
+     */
+    private final java.util.concurrent.ExecutorService writer = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "Planning-Writer");
+        t.setDaemon(true);
+        return t;
+    });
     private final PlanningFolderDao folderDao;
     private final PlanningLayerDao layerDao;
     private final PlanningGhostDao ghostDao;
@@ -216,22 +226,22 @@ public class PlanningService {
     }
 
     public CompletableFuture<Void> saveFolderAsync(PlanningFolder f, String profile) {
-        return CompletableFuture.runAsync(() -> { try { saveFolder(f, profile); } catch (SQLException e) { throw new RuntimeException(e); } });
+        return CompletableFuture.runAsync(() -> { try { saveFolder(f, profile); } catch (SQLException e) { throw new RuntimeException(e); } }, writer);
     }
     public CompletableFuture<Void> saveLayerAsync(PlanningLayer l, String profile) {
-        return CompletableFuture.runAsync(() -> { try { saveLayer(l, profile); } catch (SQLException e) { throw new RuntimeException(e); } });
+        return CompletableFuture.runAsync(() -> { try { saveLayer(l, profile); } catch (SQLException e) { throw new RuntimeException(e); } }, writer);
     }
     public CompletableFuture<Void> saveGhostAsync(PlanningGhost g, String layerId, String profile) {
-        return CompletableFuture.runAsync(() -> { try { saveGhost(g, layerId, profile); } catch (SQLException e) { throw new RuntimeException(e); } });
+        return CompletableFuture.runAsync(() -> { try { saveGhost(g, layerId, profile); } catch (SQLException e) { throw new RuntimeException(e); } }, writer);
     }
     public CompletableFuture<Void> deleteFolderAsync(String id, String profile) {
-        return CompletableFuture.runAsync(() -> { try { deleteFolder(id, profile); } catch (SQLException e) { throw new RuntimeException(e); } });
+        return CompletableFuture.runAsync(() -> { try { deleteFolder(id, profile); } catch (SQLException e) { throw new RuntimeException(e); } }, writer);
     }
     public CompletableFuture<Void> deleteLayerAsync(String id, String profile) {
-        return CompletableFuture.runAsync(() -> { try { deleteLayer(id, profile); } catch (SQLException e) { throw new RuntimeException(e); } });
+        return CompletableFuture.runAsync(() -> { try { deleteLayer(id, profile); } catch (SQLException e) { throw new RuntimeException(e); } }, writer);
     }
     public CompletableFuture<Void> deleteGhostAsync(String id, String profile) {
-        return CompletableFuture.runAsync(() -> { try { deleteGhost(id, profile); } catch (SQLException e) { throw new RuntimeException(e); } });
+        return CompletableFuture.runAsync(() -> { try { deleteGhost(id, profile); } catch (SQLException e) { throw new RuntimeException(e); } }, writer);
     }
 
     // -------------------- Load (bulk) path --------------------
