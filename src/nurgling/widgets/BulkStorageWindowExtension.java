@@ -285,6 +285,12 @@ public final class BulkStorageWindowExtension {
                         BULK_TAG + Utils.odformat2(liquid.amount, 2) + " " + liquid.unit));
                     // Its content is known again; let the passive check clear it once emptied.
                     sweptBarrels.remove(hash);
+                    if (liquid.quality != null && NCore.databaseManager != null
+                            && NCore.databaseManager.getItemRecordService() != null) {
+                        NCore.databaseManager.getItemRecordService().seen(liquid.name, liquid.quality, null,
+                            (ui != null && ui.gui != null) ? ui.gui.chrid : null, gob.ngob.name == null ? "barrel"
+                            : gob.ngob.name.substring(gob.ngob.name.lastIndexOf('/') + 1));
+                    }
                 }
             }
             System.out.println("[BulkStorage] " + (pile ? "pile " + pileName : "liquid " + (liquid.isEmpty() ? "empty" : liquid.name))
