@@ -40,6 +40,13 @@ final class WallConstruction
     private static final long MENU_TIMEOUT_MS = 3000;
     private static final long CURSOR_TIMEOUT_MS = 5000;
     private static final long PLACE_TIMEOUT_MS = 10000;
+    /** How long a finished run's pieces may take to show up after its sign goes. */
+    private static final long STANDING_MS = 5000;
+    /** The longest run the extend cursor allowed last time; runs are planned with it. */
+    private int lastMax = Integer.MAX_VALUE;
+    /** Where the last run's far post went and how many tiles it covered. */
+    private Coord2d placedAt = null;
+    private int placedTiles = 0;
     /** How long the server may take to walk the character to a new sign and open it. */
     private static final long SELF_OPEN_MS = 15000;
     /** A whole wall that takes more steps than this is going in circles. */
@@ -158,7 +165,13 @@ final class WallConstruction
             }
             gui.msg(L10n.get("wall.progress.run", kind.name, step.run.len, ++runsBuilt));
             String why = buildRun(kind, topo, step);
-            if (why != null)
+            if (why != null && why.equals(L10n.get("wall.reason.closed_way")))
+            {
+                // Usually the run already stands and the pieces just haven't shown up yet: look again
+                // (MAX_TRIES ends it if it really is blocked).
+                System.out.println("[WallBuilder] run " + step.run.key() + ": " + why + "; will look again");
+                reasons.put(step.run.key(), why);
+            } else if (why != null)
             {
                 System.out.println("[WallBuilder] run " + step.run.key() + " skipped: " + why);
                 skipped.add(step.run.key());
@@ -325,6 +338,7 @@ final class WallConstruction
     private String buildRun(Kind kind, WallTopology topo, WallTopology.Step step) throws InterruptedException, GhostConstruction.FatalException
     {
         WallTopology.Run run = step.run;
+        placedAt = null;
         PlanningGhost anchor = anchorOf(topo, run);
         if (anchor == null) return L10n.get("bbuilder.reason.not_loaded");
         Coord2d anchorAt = plan.worldPosOf(anchor);
@@ -347,8 +361,9 @@ final class WallConstruction
         if (blocker != null)
             return L10n.get("bbuilder.reason.blocked", NBasePlannerWidget.shortName(blocker.ngob.name));
 
-        String stepKey = run.key() + (buildGate ? "#gate" : "");
-        String short_ = stockUp(needFor(kind, run, gate, buildGate, stepKey), anchor);
+        int tiles = buildGate ? run.inside.size() : Math.min(run.len, lastMax);
+        String stepKey = kind.id + (buildGate ? "/gate/" : gate ? "/prep/" : "/run/") + tiles;
+        String short_ = stockUp(needFor(kind, run, gate, buildGate, stepKey, tiles), anchor);
         if (short_ != null) return short_;
         post = GhostConstruction.realGobAt(gui, WallTopology.centre(step.from));
         if (post == null) return L10n.get("wall.reason.no_post");
@@ -380,12 +395,15 @@ final class WallConstruction
         System.out.println("[WallBuilder] " + signs.size() + " sign(s); window opened by itself: " + opened);
         String why = feedAll(kind, signs, anchor, anchorAt);
         if (feeder.lastRequired() != null && !feeder.lastRequired().isEmpty())
-            learned.put(stepKey, new LinkedHashMap<>(feeder.lastRequired()));
+            learned.put(kind.id + (buildGate ? "/gate/" : gate ? "/prep/" : "/run/") + (buildGate ? tiles : placedTiles),
+                    new LinkedHashMap<>(feeder.lastRequired()));
+        if (why == null && placedAt != null)
+            waitStanding(kind, placedAt, fromC, toC);
         return why;
     }
 
     /** What one step takes: read from its window before, else the wiki's costs; null when unknown. */
-    private Map<String, Integer> needFor(Kind kind, WallTopology.Run run, boolean gate, boolean buildGate, String stepKey)
+    private Map<String, Integer> needFor(Kind kind, WallTopology.Run run, boolean gate, boolean buildGate, String stepKey, int tiles)
     {
         Map<String, Integer> seen = learned.get(stepKey);
         if (seen != null) return seen;
@@ -393,8 +411,37 @@ final class WallConstruction
         if (kind.postCost == null) return null;
         if (gate) return kind.postCost;
         Map<String, Integer> out = new LinkedHashMap<>(kind.postCost);
-        kind.segCost.forEach((k, v) -> out.merge(k, v * (run.len - 1), Integer::sum));
+        kind.segCost.forEach((k, v) -> out.merge(k, v * (tiles - 1), Integer::sum));
         return out;
+    }
+
+    /**
+     * After a run's sign is done, waits for its far post to show up, so the next look at the wall
+     * sees the run standing (the sign goes before the pieces arrive). Logs what stands there.
+     */
+    private void waitStanding(Kind kind, Coord2d far, Coord2d fromC, Coord2d toC) throws InterruptedException
+    {
+        long deadline = System.currentTimeMillis() + STANDING_MS;
+        NUtils.addTask(new NTask()
+        {
+            @Override
+            public boolean check()
+            {
+                Gob g = GhostConstruction.realGobAt(gui, far);
+                return (g != null && WallKinds.kindOf(g.ngob.name) == kind) || System.currentTimeMillis() > deadline;
+            }
+        });
+        Map<String, Integer> seen = new TreeMap<>();
+        for (Gob g : standing(kind))
+        {
+            double minX = Math.min(fromC.x, toC.x) - WallTopology.TILE, maxX = Math.max(fromC.x, toC.x) + WallTopology.TILE;
+            double minY = Math.min(fromC.y, toC.y) - WallTopology.TILE, maxY = Math.max(fromC.y, toC.y) + WallTopology.TILE;
+            if (g.rc.x >= minX && g.rc.x <= maxX && g.rc.y >= minY && g.rc.y <= maxY)
+                seen.merge(g.ngob.name.substring(g.ngob.name.lastIndexOf('/') + 1), 1, Integer::sum);
+        }
+        Gob at = GhostConstruction.realGobAt(gui, far);
+        System.out.println("[WallBuilder] standing along the run: " + seen + "; at far end " + far + ": "
+                + ((at == null) ? "nothing" : at.ngob.name + " " + at.rc));
     }
 
     /**
@@ -615,6 +662,7 @@ final class WallConstruction
         Ext ext = readExt(plob.adjust);
         if (ext == null) return L10n.get("wall.reason.odd_cursor", WALLEXT);
         System.out.println("[WallBuilder] wallext " + ext + " (from " + fromC + ", " + run.len + " tiles)");
+        lastMax = ext.max;
         Coord d = step.step();
         if ((ext.dirs & dirBit(d)) == 0)
             return L10n.get("wall.reason.closed_way");
@@ -626,6 +674,8 @@ final class WallConstruction
         }
         Coord2d start = (ext.sc.dist(fromC) < 2) ? ext.sc : fromC;
         Coord2d target = start.add(d.x * n * WallTopology.TILE, d.y * n * WallTopology.TILE);
+        placedAt = target;
+        placedTiles = n;
         double want = gate ? run.gatePart.angle : run.angle();
         return aimAndPlace(plob, ext, start, target, want);
     }

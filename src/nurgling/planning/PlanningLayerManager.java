@@ -641,7 +641,13 @@ public class PlanningLayerManager implements ProfileAwareService, PlanningServic
             markDirty();
             if (effectiveVisibleUnlocked(layer)) materializeOne(g, glob);
         }
-        if (isDbMode()) dbService().saveGhostAsync(g, layer.id, profileOrGlobal());
+        if (isDbMode()) {
+            // Failures used to vanish with the future: say so, or a ghost is quietly lost on restart.
+            dbService().saveGhostAsync(g, layer.id, profileOrGlobal()).exceptionally(ex -> {
+                System.out.println("[Planning] saving ghost " + g.id + " (" + g.resName + ") failed: " + ex);
+                return null;
+            });
+        }
         return g;
     }
 
