@@ -28,8 +28,10 @@ public class Destroyer implements Action {
             final Gob target = gob;
             // Look again right before walking: the gob can vanish between the scan and the walk,
             // and PathFinder fails hard on a target that is gone.
-            if (Finder.findGob(target.id) == null)
+            if (Finder.findGob(target.id) == null) {
+                skipped.add(target.id);
                 continue;
+            }
             PathFinder pf = new PathFinder(target);
             pf.isHardMode = true;
             if (!pf.run(gui).IsSuccess()) {
@@ -61,7 +63,9 @@ public class Destroyer implements Action {
         Gob best = null;
         double bestDist = Double.MAX_VALUE;
         for (Gob g : Finder.findGobs(area, null)) {
-            if (skipped.contains(g.id))
+            // The area scan also sees client-only objects (planner ghosts and the like) that the
+            // id lookup cannot find and nothing can destroy; leave those out.
+            if (skipped.contains(g.id) || Finder.findGob(g.id) != g)
                 continue;
             double d = (player != null) ? g.rc.dist(player.rc) : 0;
             if (d < bestDist) {
