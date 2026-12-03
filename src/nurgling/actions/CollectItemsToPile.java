@@ -4,6 +4,8 @@ import haven.*;
 import nurgling.NGameUI;
 import nurgling.NUtils;
 import nurgling.areas.NArea;
+import nurgling.tasks.WaitGroundItemsSettled;
+import nurgling.tasks.WaitInventoryItemsSettled;
 import nurgling.tools.Finder;
 import nurgling.tools.NAlias;
 
@@ -44,25 +46,42 @@ public class CollectItemsToPile implements Action{
         exceptions.add("plants/");
         NAlias collected_items = new NAlias(items.keys, exceptions);
 
-        while ( !Finder.findGobs (in,collected_items ).isEmpty () ){
+        // A harvest's drops land a moment after the plant disappears: started at once, the sweep
+        // can find nothing and skip them. Wait (at most 1 s) for them to show up.
+        WaitGroundItemsSettled ground = new WaitGroundItemsSettled(in, collected_items, 300, 1000);
+        NUtils.getUI().core.addTask(ground);
+        System.out.println("[CollectItemsToPile] " + items.getDefault() + ": " + ground.count() + " on the ground at start");
+
+        int picked = 0;
+        while (!Finder.findGobs(in, collected_items).isEmpty()) {
             ArrayList<WItem> testItems = null;
-            if(!(testItems = gui.getInventory ().getItems(items)).isEmpty()) {
+            if (!(testItems = gui.getInventory().getItems(items)).isEmpty()) {
                 if (gui.getInventory().getNumberFreeCoord(testItems.get(0)) == 0) {
-                    new TransferToPiles(out, items ).run(gui);
+                    new TransferToPiles(out, items).run(gui);
                 }
             }
 
-            Gob item = Finder.findGob (in, collected_items );
-            if(item == null)
+            Gob item = Finder.findGob(in, collected_items);
+            if (item == null)
                 break;
-            if(item.rc.dist(gui.map.player().rc)> MCache.tilesz2.x) {
+            if (item.rc.dist(gui.map.player().rc) > MCache.tilesz2.x) {
                 PathFinder pf = new PathFinder(item);
                 pf.run(gui);
             }
-            NUtils.takeFromEarth ( item );
+            NUtils.takeFromEarth(item);
+            picked++;
         }
 
-        new TransferToPiles(out, items ).run ( gui );
+        // A picked-up item reaches the bag after its ground object is gone, and TransferToPiles
+        // skips items whose quality hasn't been read yet: let the last pickups land first.
+        if (picked > 0) {
+            WaitInventoryItemsSettled bag = new WaitInventoryItemsSettled(gui.getInventory(), items, 200, 1000);
+            NUtils.getUI().core.addTask(bag);
+            System.out.println("[CollectItemsToPile] " + items.getDefault() + ": " + picked + " pickups, " + bag.total()
+                    + " in the bag" + (bag.noQuality() > 0 ? " (" + bag.noQuality() + " without quality)" : ""));
+        }
+
+        new TransferToPiles(out, items).run(gui);
         return Results.SUCCESS();
     }
 }
