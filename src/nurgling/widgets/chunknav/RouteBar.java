@@ -379,7 +379,7 @@ final class RouteBar extends Widget {
             if (m == null) return null;
             StringBuilder sb = new StringBuilder(result.target);
             for (Object[] s : steps(m, result.path)) sb.append("\n· ").append(s[0]);
-            return sb.toString();
+            return ChunkNavText.tip(sb.toString());
         }
         return super.tooltip(c, prev);
     }

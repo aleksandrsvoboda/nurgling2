@@ -381,7 +381,7 @@ final class PlacesGraph extends Widget {
         }
         if (n.unlinked > 0) sb.append("\n").append(ChunkNavText.get("chunknav.graph.unlinked_tip", n.unlinked));
         sb.append("\n").append(ChunkNavText.get("chunknav.graph.open_tip"));
-        return sb.toString();
+        return ChunkNavText.tip(sb.toString());
     }
 
     /** Centre the layout again (on a resize or when the window is first shown). */

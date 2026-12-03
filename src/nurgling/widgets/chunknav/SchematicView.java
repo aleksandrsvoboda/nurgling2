@@ -208,14 +208,6 @@ final class SchematicView extends Widget {
     }
 
     @Override
-    public Object tooltip(Coord c, Widget prev) {
-        ChunkNavData ch = chunkAt(c);
-        if (ch == null) return null;
-        Coord in = c.sub(pan).mod(Coord.of(cell, cell)).mul(CHUNK_SIZE).div(cell);
-        return ChunkNavText.tileTip(built, ch, in.x, in.y) + "\n" + ChunkNavText.layer(ch) + " · #" + ch.instanceId;
-    }
-
-    @Override
     public void resize(Coord sz) {
         super.resize(sz);
         pan = null;

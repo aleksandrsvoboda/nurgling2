@@ -186,31 +186,13 @@ final class ChunkNavMapView extends MiniMap {
         return super.mousehover(ev, hovering);
     }
 
+    /** Over a portal: where it leads. On a chunk's edge tiles: whether the planner can cross there. (Area names are drawn on hover.) */
     @Override
     public Object tooltip(Coord c, Widget prev) {
         Hit h = hitAt(c);
-        if (h == null) return null;
-        if (h.chunk == null) return ChunkNavText.get("chunknav.tip.unrecorded");
-        if (h.portal != null) return ChunkNavText.portalTip(wnd.model(), h.portal);
-        String tip = ChunkNavText.tileTip(wnd.model(), h.chunk, h.tile.x, h.tile.y);
-        String border = borderTip(h);
-        if (border != null) tip = border + "\n" + tip;
-        String area = areaTip(h);
-        return area == null ? tip : area + "\n" + tip;
-    }
-
-    /** The areas the hovered tile is in, and whether the planner can get to them. */
-    private String areaTip(Hit h) {
-        if (!showAreas) return null;
-        ChunkNavModel m = wnd.model();
-        StringBuilder sb = new StringBuilder();
-        for (nurgling.areas.NArea a : areas()) {
-            haven.Area piece = nurgling.navigation.ChunkNavPlanner.pieces(a).get(h.chunk.gridId);
-            if (piece == null || !piece.contains(h.tile)) continue;
-            if (sb.length() > 0) sb.append("\n");
-            sb.append(ChunkNavText.get(reachable(m, a) ? "chunknav.area.reachable" : "chunknav.area.unreachable", a.name));
-        }
-        return sb.length() == 0 ? null : sb.toString();
+        if (h == null || h.chunk == null) return null;
+        if (h.portal != null) return ChunkNavText.tip(ChunkNavText.portalTip(wnd.model(), h.portal));
+        return ChunkNavText.tip(borderTip(h));
     }
 
     private List<nurgling.areas.NArea> areas() {
@@ -257,7 +239,7 @@ final class ChunkNavMapView extends MiniMap {
                 if (label == null || ul.y < label.y || (ul.y == label.y && ul.x < label.x)) label = ul;
             }
             if (hot && label != null) {
-                Tex tx = ChunkNavText.tex(ChunkNavText.small, (ok ? "" : "× ") + a.name, ok ? UITheme.ACCENT : ChunkPaint.SEAM);
+                Tex tx = ChunkNavText.tex(ChunkNavText.small, ok ? a.name : ChunkNavText.get("chunknav.area.unreachable", a.name), ok ? UITheme.ACCENT : ChunkPaint.SEAM);
                 Coord at = label.sub(0, tx.sz().y + UI.scale(1));
                 if (at.x >= 0 && at.y >= 0 && at.x + tx.sz().x < sz.x) {
                     g.chcolor(13, 20, 21, 200);

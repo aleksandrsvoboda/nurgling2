@@ -2,7 +2,6 @@ package nurgling.widgets.chunknav;
 
 import haven.*;
 import nurgling.i18n.L10n;
-import nurgling.navigation.AreaGoalSet;
 import nurgling.navigation.ChunkNavData;
 import nurgling.navigation.ChunkPortal;
 import nurgling.styles.UIFont;
@@ -21,6 +20,16 @@ final class ChunkNavText {
     static final Text.Foundry title = new Text.Foundry(UIFont.semibold.deriveFont((float) UI.scale(13)), UITheme.TEXT).aa(true);
 
     private static final Map<String, Tex> cache = new HashMap<>();
+    private static final RichText.Foundry tipf = new RichText.Foundry(UIFont.regular.deriveFont((float) UI.scale(12)), Color.WHITE).aa(true);
+    private static final Map<String, Text> tips = new LinkedHashMap<String, Text>(16, 0.75f, true) {
+        protected boolean removeEldestEntry(Map.Entry<String, Text> e) {return size() > 32;}
+    };
+
+    /** A tooltip that keeps its line breaks (a plain String tooltip is drawn as one line). Cached per text. */
+    static Text tip(String s) {
+        if (s == null || s.isEmpty()) return null;
+        return tips.computeIfAbsent(s, k -> tipf.render(RichText.Parser.quote(k)));
+    }
 
     /** A cached white-on-transparent text texture; draw it with chcolor to tint. */
     static Tex tex(String s, Color col) {
@@ -107,20 +116,5 @@ final class ChunkNavText {
         if (p.lastTraversed > 0) sb.append("\n").append(get("chunknav.portal.used", age(p.lastTraversed)));
         if (p.connectsToGridId != -1) sb.append("\n").append(get("chunknav.portal.follow_hint"));
         return sb.toString();
-    }
-
-    static String tileTip(ChunkNavModel m, ChunkNavData c, int x, int y) {
-        String state;
-        if (!ChunkPaint.tileSeen(c, x, y)) state = get("chunknav.tile.unseen");
-        else if (!AreaGoalSet.isTileWalkable(c, x, y)) state = get("chunknav.tile.blocked");
-        else if (ChunkPaint.tilePartial(c, x, y)) state = get("chunknav.tile.partial");
-        else state = get("chunknav.tile.walkable");
-        String reach;
-        Integer h = m == null || m.hops == null ? null : m.hops.get(c.gridId);
-        if (m == null || m.hops == null) reach = get("chunknav.reach.unknown");
-        else if (h == null) reach = get("chunknav.reach.island");
-        else reach = get("chunknav.reach.hops", h);
-        return get("chunknav.tip.tile", hex(c.gridId), x, y) + "\n" + state + " · " + reach
-                + "\n" + get("chunknav.tip.updated", age(c.lastUpdated));
     }
 }
