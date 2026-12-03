@@ -5,6 +5,7 @@ import nurgling.*;
 import nurgling.areas.NArea;
 import nurgling.conf.CropRegistry;
 import nurgling.tasks.NoGob;
+import nurgling.tasks.WaitInventoryItemsSettled;
 import nurgling.tasks.WaitMoreItems;
 import nurgling.tools.Container;
 import nurgling.areas.NContext;
@@ -73,6 +74,9 @@ public class HarvestCrop implements Action {
                 this.minStage = fs.minHarvestStage;
         }
     }
+
+    // Set once this run has harvested anything: the final cleanup then waits for the yield.
+    private boolean harvested = false;
 
     private boolean stageAllowed(int stage) {
         return minStage == null || stage >= minStage;
@@ -232,6 +236,7 @@ public class HarvestCrop implements Action {
                 new PathFinder(plant).run(NUtils.getGameUI());
             }
             new SelectFlowerAction("Harvest", plant).run(gui);
+            harvested = true;
             NUtils.getUI().core.addTask(new NoGob(plant.id));
 
             if(crop.keys.contains("plants/beet")) {
@@ -252,6 +257,7 @@ public class HarvestCrop implements Action {
                 Gob plantToHarvest = plantsToHarvest.get(0);
                 new PathFinder(plantToHarvest).run(gui);
                 new SelectFlowerAction("Harvest", plantToHarvest).run(gui);
+                harvested = true;
                 NUtils.getUI().core.addTask(new NoGob(plantToHarvest.id));
 
                 if(crop.keys.contains("beet")) {
@@ -268,6 +274,7 @@ public class HarvestCrop implements Action {
             plant = plants.get(0);
             new PathFinder(plant).run(gui);
             new SelectFlowerAction("Harvest", plant).run(gui);
+            harvested = true;
             NUtils.getUI().core.addTask(new NoGob(plant.id));
 
             if(crop.keys.contains("beet")) {
@@ -285,6 +292,15 @@ public class HarvestCrop implements Action {
     }
 
     private void finalCleanup(NGameUI gui, Set<Gob> barrels, List<Gob> troughs, Gob cistern) throws InterruptedException {
+        // The last harvest's yield reaches the bag a moment after the plant disappears. Read too
+        // early, the bag looks empty and the quality cleanup skips the seed container.
+        if (harvested) {
+            ArrayList<String> results = new ArrayList<>();
+            for (CropRegistry.CropStage stage : CropRegistry.HARVESTABLE.getOrDefault(crop, Collections.emptyList()))
+                results.addAll(stage.result.keys);
+            if (!results.isEmpty())
+                NUtils.getUI().core.addTask(new WaitInventoryItemsSettled(gui.getInventory(), new NAlias(results), 300, 1000));
+        }
         processHarvestedItems(gui, barrels, troughs, cistern, false);
     }
 
@@ -358,8 +374,11 @@ public class HarvestCrop implements Action {
             // Nothing harvested this pass (partial harvest can leave a field with only
             // immature plants): skip the container trip entirely rather than walking over
             // to open and close it for no items.
-            if (barrelItems.isEmpty() && stockpileItems.isEmpty() && unplantableItems.isEmpty() && containerItems.isEmpty())
+            if (barrelItems.isEmpty() && stockpileItems.isEmpty() && unplantableItems.isEmpty() && containerItems.isEmpty()) {
+                if (!barrelOnlyIfInventoryFull)
+                    System.out.println("[HarvestCrop] final cleanup: no harvest items in the bag, skipping the container trip");
                 return;
+            }
             // The seed container holds planting material only: a product that can't be
             // planted (radishes) is dropped as on a regular field, and the bot sweeps it
             // into its pile afterwards.
