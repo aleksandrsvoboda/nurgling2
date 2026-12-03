@@ -599,6 +599,7 @@ public class QoL extends Panel {
         NConfig.set(NConfig.Key.showCropStage, showCropStage.a);
         NConfig.set(NConfig.Key.showCheeseRackTrays, showCheeseRackTrays.a);
         NConfig.set(NConfig.Key.showStorageIcons, showStorageIcons.a);
+        monitoring.StorageIconCache.configChanged();
         NConfig.set(NConfig.Key.simplecrops, simpleCrops.a);
         NConfig.set(NConfig.Key.nightVision, nightVision.a);
         NConfig.set(NConfig.Key.nightVisionBrightness, nightVisionBrightnessSlider.val / 100.0);
@@ -1002,5 +1003,10 @@ public class QoL extends Panel {
                 }
             }
         }
+    }
+
+    /** Re-reads the storage icon flag after its hotkey changed it, so Save doesn't undo that. */
+    public void syncStorageIcons() {
+        showStorageIcons.a = getBool(NConfig.Key.showStorageIcons);
     }
 }

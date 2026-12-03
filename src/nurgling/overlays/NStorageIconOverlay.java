@@ -21,6 +21,8 @@ public class NStorageIconOverlay extends NObjectTexLabel {
 
     private final Gob gob;
     private double acc = TICK_EVERY;
+    /** StorageIconCache.shown() at the last update; a change updates on the next frame, not the next tick. */
+    private boolean wasShown = false;
 
     public NStorageIconOverlay(Gob gob, float z) {
         super(gob);
@@ -50,9 +52,11 @@ public class NStorageIconOverlay extends NObjectTexLabel {
     @Override
     public boolean tick(double dt) {
         acc += dt;
-        if (acc < TICK_EVERY)
+        boolean shown = StorageIconCache.shown();
+        if (acc < TICK_EVERY && shown == wasShown)
             return false;
         acc = 0;
+        wasShown = shown;
         StorageIconCache.Entry entry = null;
         // Carried, it is nowhere; its rows move with it once it is put down.
         if (gob.ngob != null && gob.getattr(Following.class) == null)
@@ -66,7 +70,7 @@ public class NStorageIconOverlay extends NObjectTexLabel {
 
     @Override
     public void draw(GOut g, Pipe state) {
-        if (label == null && img == null)
+        if ((label == null && img == null) || !StorageIconCache.shown())
             return;
         super.draw(g, state);
     }

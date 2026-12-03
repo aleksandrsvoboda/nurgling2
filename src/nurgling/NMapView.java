@@ -76,6 +76,7 @@ public class NMapView extends MapView implements Widget.CursorQuery.Handler
     public static final KeyBinding kb_troughradius = KeyBinding.get("troughradius", KeyMatch.nil);
     public static final KeyBinding kb_moundbedradius = KeyBinding.get("moundbedradius", KeyMatch.nil);
     public static final KeyBinding kb_minesupportradius = KeyBinding.get("minesupportradius", KeyMatch.nil);
+    public static final KeyBinding kb_storageicons = KeyBinding.get("storageicons", KeyMatch.nil);
     public static final int MINING_OVERLAY = - 1;
     public NGlobalCoord lastGC = null;
 
@@ -2199,6 +2200,21 @@ public class NMapView extends MapView implements Widget.CursorQuery.Handler
             return toggleRadius(NConfig.Key.showMoundBedRadius, "opt.keybind.moundbed_radius");
         if(kb_minesupportradius.key().match(ev))
             return toggleRadius(NConfig.Key.showMineSupportRadius, "opt.keybind.minesupport_radius");
+        if(kb_storageicons.key().match(ev)) {
+            boolean val = !(Boolean) NConfig.get(NConfig.Key.showStorageIcons);
+            NConfig.set(NConfig.Key.showStorageIcons, val);
+            monitoring.StorageIconCache.configChanged();
+            NUtils.getGameUI().msg(nurgling.i18n.L10n.get("opt.keybind.storage_icons") + ": "
+                    + nurgling.i18n.L10n.get(val ? "world.radius_on" : "world.radius_off"));
+            // An open QoL panel holds a staged copy of this flag and would write it back on Save.
+            NGameUI gui = NUtils.getGameUI();
+            if (gui.opts != null && gui.opts.nqolwnd instanceof OptWnd.NSettingsPanel) {
+                OptWnd.NSettingsPanel panel = (OptWnd.NSettingsPanel) gui.opts.nqolwnd;
+                if (panel.settingsWindow != null && panel.settingsWindow.qol != null)
+                    panel.settingsWindow.qol.syncStorageIcons();
+            }
+            return true;
+        }
         if(kb_flatworld.key().match(ev)) {
             nurgling.tools.FlatWorld.toggle();
             NUtils.getGameUI().msg("Flat world: " + (nurgling.tools.FlatWorld.isEnabled() ? "enabled" : "disabled"));
