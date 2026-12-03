@@ -282,6 +282,11 @@ public class NMapWnd extends MapWnd {
         mapToolsBtn.state(() -> false); // Opens a window; never shows as pressed
         mapToolsBtn.click(MapToolsWindow::toggle);
 
+        bar.left(new BarButton("chunknav"))
+            .state(() -> nurgling.widgets.chunknav.ChunkNavWindow.isOpen(gui()))
+            .click(() -> nurgling.widgets.chunknav.ChunkNavWindow.toggle(gui()))
+            .settip(L10n.get("mapwnd.chunknav_tip"));
+
         vectorClearBtn = bar.left(new MapToggleButton("vector", L10n.get("mapwnd.vectors_tip"), null));
         vectorClearBtn.state(() -> false); // An action, not a toggle
         vectorClearBtn.click(this::clearVectors);

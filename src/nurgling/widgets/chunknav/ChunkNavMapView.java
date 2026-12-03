@@ -181,6 +181,12 @@ final class ChunkNavMapView extends MiniMap {
     }
 
     @Override
+    public boolean mousehover(MouseHoverEvent ev, boolean hovering) {
+        if (!hovering) hover = null;
+        return super.mousehover(ev, hovering);
+    }
+
+    @Override
     public Object tooltip(Coord c, Widget prev) {
         Hit h = hitAt(c);
         if (h == null) return null;
@@ -223,11 +229,18 @@ final class ChunkNavMapView extends MiniMap {
         return false;
     }
 
+    /**
+     * Areas as outlines only; the name of an area shows while the pointer is over it (all names at once made a
+     * dense base unreadable).
+     */
     private void drawAreas(GOut g, ChunkNavModel m) {
         double t = tilepx();
+        Hit h = hover == null || !hover.isect(Coord.z, sz) ? null : hitAt(hover);
         for (nurgling.areas.NArea a : areas()) {
             Map<Long, haven.Area> pieces = nurgling.navigation.ChunkNavPlanner.pieces(a);
             boolean ok = reachable(m, a);
+            haven.Area under = h == null || h.chunk == null ? null : pieces.get(h.chunk.gridId);
+            boolean hot = under != null && under.contains(h.tile);
             Color edge = ok ? UITheme.ACCENT : ChunkPaint.SEAM;
             Coord label = null;
             for (Map.Entry<Long, haven.Area> e : pieces.entrySet()) {
@@ -237,13 +250,13 @@ final class ChunkNavMapView extends MiniMap {
                 if (ul == null) continue;
                 Coord asz = Coord.of(Math.max(1, (int) Math.round(e.getValue().sz().x * t)), Math.max(1, (int) Math.round(e.getValue().sz().y * t)));
                 if (!onscreen(ul, asz)) continue;
-                g.chcolor(edge.getRed(), edge.getGreen(), edge.getBlue(), 40);
+                g.chcolor(edge.getRed(), edge.getGreen(), edge.getBlue(), hot ? 90 : 40);
                 g.frect(ul, asz);
                 g.chcolor();
                 frame(g, ul, asz, edge);
                 if (label == null || ul.y < label.y || (ul.y == label.y && ul.x < label.x)) label = ul;
             }
-            if (label != null && t * CHUNK_SIZE >= UI.scale(60)) {
+            if (hot && label != null) {
                 Tex tx = ChunkNavText.tex(ChunkNavText.small, (ok ? "" : "× ") + a.name, ok ? UITheme.ACCENT : ChunkPaint.SEAM);
                 Coord at = label.sub(0, tx.sz().y + UI.scale(1));
                 if (at.x >= 0 && at.y >= 0 && at.x + tx.sz().x < sz.x) {

@@ -62,15 +62,33 @@ public class ChunkNavWindow extends Window {
         arrange();
     }
 
+    private static ChunkNavWindow find(GameUI gui) {
+        if (gui == null) return null;
+        for (Widget w = gui.child; w != null; w = w.next)
+            if (w instanceof ChunkNavWindow) return (ChunkNavWindow) w;
+        return null;
+    }
+
+    public static boolean isOpen(GameUI gui) {
+        ChunkNavWindow w = find(gui);
+        return w != null && w.visible;
+    }
+
+    /** The big map's toolbar button: open the window, or close it when it is open. */
+    public static void toggle(GameUI gui) {
+        ChunkNavWindow w = find(gui);
+        if (w != null && w.visible) w.reqdestroy();
+        else open(gui);
+    }
+
     /** Opens the window, or brings an open one to the front. */
     public static void open(GameUI gui) {
         if (gui == null) return;
-        for (Widget w = gui.child; w != null; w = w.next) {
-            if (w instanceof ChunkNavWindow) {
-                w.show();
-                ((ChunkNavWindow) w).raise();
-                return;
-            }
+        ChunkNavWindow open = find(gui);
+        if (open != null) {
+            open.show();
+            open.raise();
+            return;
         }
         if (gui.mapfile == null || gui.mapfile.file == null) {
             gui.msg(ChunkNavText.get("chunknav.no_map"));
