@@ -15,6 +15,9 @@ public class CollectDreams implements Action {
     public Results run(NGameUI gui) throws InterruptedException {
         NContext context = new NContext(gui);
         NArea dreamcatcherArea = context.goToArea(Specialisation.SpecName.dreamcatcher);
+        if (dreamcatcherArea == null) {
+            return Results.ERROR("No dreamcatcher area found! Please create an area with 'dreamcatcher' specialization.");
+        }
 
         for (Gob dreamCatcher : Finder.findGobs(dreamcatcherArea,
                 new NAlias("gfx/terobjs/dreca"))) {
