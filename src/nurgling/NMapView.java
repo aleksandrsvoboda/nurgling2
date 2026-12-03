@@ -2203,6 +2203,7 @@ public class NMapView extends MapView implements Widget.CursorQuery.Handler
         if(kb_storageicons.key().match(ev)) {
             boolean val = !(Boolean) NConfig.get(NConfig.Key.showStorageIcons);
             NConfig.set(NConfig.Key.showStorageIcons, val);
+            monitoring.StorageIconCache.configChanged();
             NUtils.getGameUI().msg(nurgling.i18n.L10n.get("opt.keybind.storage_icons") + ": "
                     + nurgling.i18n.L10n.get(val ? "world.radius_on" : "world.radius_off"));
             // An open QoL panel holds a staged copy of this flag and would write it back on Save.

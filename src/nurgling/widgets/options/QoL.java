@@ -599,6 +599,7 @@ public class QoL extends Panel {
         NConfig.set(NConfig.Key.showCropStage, showCropStage.a);
         NConfig.set(NConfig.Key.showCheeseRackTrays, showCheeseRackTrays.a);
         NConfig.set(NConfig.Key.showStorageIcons, showStorageIcons.a);
+        monitoring.StorageIconCache.configChanged();
         NConfig.set(NConfig.Key.simplecrops, simpleCrops.a);
         NConfig.set(NConfig.Key.nightVision, nightVision.a);
         NConfig.set(NConfig.Key.nightVisionBrightness, nightVisionBrightnessSlider.val / 100.0);

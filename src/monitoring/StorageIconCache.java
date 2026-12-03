@@ -73,9 +73,23 @@ public final class StorageIconCache {
             boolean on = !(show instanceof Boolean) || (Boolean) show;
             boolean was = enabled;
             enabled = on && Boolean.TRUE.equals(db);
-            if (was && !enabled)
-                slots.clear();
+            // Kept while off so turning back on shows icons at once; refetched in the background
+            // since what changed meanwhile wasn't applied.
+            if (!was && enabled)
+                for (Slot s : slots.values())
+                    s.fetchedAt = 0;
         }
+        return enabled;
+    }
+
+    /** The setting just changed (hotkey or settings Save): read it now, not on the next check. */
+    public static void configChanged() {
+        lastConfigCheck = 0;
+        enabled();
+    }
+
+    /** Whether the icons were on at the last check; one volatile read, cheap enough for every frame. */
+    public static boolean shown() {
         return enabled;
     }
 
@@ -161,7 +175,7 @@ public final class StorageIconCache {
                 it.remove();
                 continue;
             }
-            if (s.entry == null || (now - s.fetchedAt > REFRESH_MS && now - s.seenAt < REFRESH_MS))
+            if (s.entry == null || (now - s.fetchedAt > REFRESH_MS && now - s.seenAt < REFRESH_MS) || s.fetchedAt == 0)
                 wanted.add(e.getKey());
         }
         if (wanted.isEmpty() || !fetching.compareAndSet(false, true))
