@@ -164,7 +164,9 @@ public class NGfx {
 	    m.put("glow", on);
 	    m.put("heat", on);
 	    m.put("shafts", ultra);
-	    m.put("taa", on);
+	    /* Opt-in only: TAA blurs the picture while the camera moves and
+	     * shakes screen overlays. With it off, FXAA does the smoothing. */
+	    m.put("taa", false);
 	    m.put("autoexp", on);
 	    m.put("snow", SNOW_SETTLING_AVAILABLE && on);
 	    m.put("parallax", on);
