@@ -1037,6 +1037,7 @@ public class NCore extends Widget
                 ItemWatcher.invalidateContainerCache(oldHash);
                 ItemWatcher.invalidateContainerCache(newHash);
                 NGlobalSearchItems.clearQueryCache();
+                monitoring.StorageIconCache.move(oldHash, newHash);
             } catch (SQLException e) {
                 e.printStackTrace();
             }

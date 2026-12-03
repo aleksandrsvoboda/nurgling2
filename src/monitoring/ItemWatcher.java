@@ -180,6 +180,7 @@ public class ItemWatcher implements Runnable {
                 }
             }
             containerItemCache.put(containerHash, itemsSignature);
+            StorageIconCache.applyLocal(containerHash, rows);
             
             // Clear search query cache so next search will query fresh data
             NGlobalSearchItems.clearQueryCache();

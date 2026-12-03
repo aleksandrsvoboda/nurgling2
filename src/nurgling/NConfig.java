@@ -47,6 +47,7 @@ public class NConfig
         resizeprop,
         showCropStage,
         showCheeseRackTrays,
+        showStorageIcons,
         nightVision,
         nightVisionBrightness,
         showBB,
@@ -378,6 +379,7 @@ public class NConfig
         conf.put(Key.numbelts, 3);
         conf.put(Key.showCropStage, false);
         conf.put(Key.showCheeseRackTrays, true);
+        conf.put(Key.showStorageIcons, true);
         conf.put(Key.nightVision, false);
         conf.put(Key.nightVisionBrightness, 0.65);
         conf.put(Key.showBB, false);
