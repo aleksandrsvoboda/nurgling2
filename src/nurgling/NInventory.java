@@ -1980,12 +1980,11 @@ public class NInventory extends Inventory
                         if (((NGItem) wItem.item).isSearched)
                             items.add((NGItem) wItem.item);
                     }
-                    else
+                    // Exact name: a substring match would take "River Pearl Mussel" and
+                    // "Pearl" along with "Boiled River Pearl Mussel".
+                    else if (item.name().equals(((NGItem) wItem.item).name()))
                     {
-                        if (NParser.checkName(item.name(), ((NGItem) wItem.item).name()))
-                        {
-                            items.add((NGItem) wItem.item);
-                        }
+                        items.add((NGItem) wItem.item);
                     }
                 }
             }
