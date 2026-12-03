@@ -1003,4 +1003,9 @@ public class QoL extends Panel {
             }
         }
     }
+
+    /** Re-reads the storage icon flag after its hotkey changed it, so Save doesn't undo that. */
+    public void syncStorageIcons() {
+        showStorageIcons.a = getBool(NConfig.Key.showStorageIcons);
+    }
 }
