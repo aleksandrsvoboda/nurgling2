@@ -43,6 +43,14 @@ final class StorageIconBadges {
     private static final Color CHIP_BG = new Color(40, 52, 54);
     private static final Color CHIP_EDGE = new Color(143, 163, 164);
     private static final Color CHIP_TEXT = new Color(227, 236, 236);
+    /**
+     * Items that share one sprite with others and are told apart by a small mark in the corner:
+     * the three milks have only the one Milk sprite, so each gets its animal's map icon.
+     */
+    private static final Map<String, String> MARKS = Map.of(
+        "cowsmilk", "gfx/kritter/cattle/icon-aurochs",
+        "goatsmilk", "gfx/kritter/goat/icon",
+        "sheepsmilk", "gfx/kritter/sheep/icon-mouflon");
     /** Chips above this read "+9". */
     private static final int MAX_CHIP = 9;
 
@@ -71,7 +79,8 @@ final class StorageIconBadges {
                         System.out.println("[StorageIcons] no icon for \"" + name + "\" yet");
                     return null;
                 }
-                badges.put(key, future = Defer.later(() -> build(descriptor, chip)));
+                String mark = MARKS.get(name.trim().toLowerCase(java.util.Locale.ROOT));
+                badges.put(key, future = Defer.later(() -> build(descriptor, mark, chip)));
             }
         }
         try {
@@ -81,7 +90,7 @@ final class StorageIconBadges {
         }
     }
 
-    private static Badge build(JSONObject descriptor, int chip) {
+    private static Badge build(JSONObject descriptor, String markRes, int chip) {
         BufferedImage icon;
         try {
             icon = ItemResources.image(descriptor);
@@ -90,15 +99,23 @@ final class StorageIconBadges {
         }
         if (icon == null)
             return null;
-        TexI near = new TexI(compose(icon, UI.scale(26), UI.scale(2), chip));
-        TexI far = new TexI(compose(icon, UI.scale(16), UI.scale(1), 0));
+        BufferedImage mark = null;
+        if (markRes != null) {
+            try {
+                mark = ItemResources.image(new JSONObject().put("static", markRes));
+            } catch (Resource.LoadException | Resource.BadResourceException e) {
+                System.out.println("[StorageIcons] no mark " + markRes + ": " + e.getMessage());
+            }
+        }
+        TexI near = new TexI(compose(icon, mark, UI.scale(26), UI.scale(2), chip));
+        TexI far = new TexI(compose(icon, mark, UI.scale(16), UI.scale(1), 0));
         near.filter(haven.render.Texture.Filter.LINEAR);
         far.filter(haven.render.Texture.Filter.LINEAR);
         return new Badge(near, far);
     }
 
     /** A plate of side `side` with the icon inside; with a chip, room is left around it so the plate stays centred. */
-    private static BufferedImage compose(BufferedImage icon, int side, int inset, int chip) {
+    private static BufferedImage compose(BufferedImage icon, BufferedImage mark, int side, int inset, int chip) {
         int pad = chip > 0 ? UI.scale(7) : 0;
         BufferedImage out = new BufferedImage(side + 2 * pad, side + 2 * pad, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = out.createGraphics();
@@ -120,6 +137,21 @@ final class StorageIconBadges {
             int w = Math.max(1, (int) Math.round(icon.getWidth() * scale));
             int h = Math.max(1, (int) Math.round(icon.getHeight() * scale));
             g.drawImage(icon, x0 + (side - w) / 2, y0 + (side - h) / 2, w, h, null);
+
+            if (mark != null) {
+                // Bottom-right corner, on a dark disc so it reads over the item sprite.
+                int ms = Math.max(6, side * 11 / 20);
+                int mx = x0 + side - ms, my = y0 + side - ms;
+                g.setColor(PLATE);
+                g.fillOval(mx, my, ms - 1, ms - 1);
+                g.setColor(FRAME);
+                g.drawOval(mx, my, ms - 1, ms - 1);
+                int mi = ms - 2;
+                double ks = mi / (double) Math.max(mark.getWidth(), mark.getHeight());
+                int mw = Math.max(1, (int) Math.round(mark.getWidth() * ks));
+                int mh = Math.max(1, (int) Math.round(mark.getHeight() * ks));
+                g.drawImage(mark, mx + (ms - mw) / 2, my + (ms - mh) / 2, mw, mh, null);
+            }
 
             if (chip > 0) {
                 String text = "+" + chip;

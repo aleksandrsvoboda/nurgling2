@@ -62,6 +62,7 @@ public class NGameUI extends GameUI
     public nurgling.widgets.LevelPlanWindow levelPlanWindow = null;
     public nurgling.forage.ForageRecorder forageRecorder;
     public monitoring.PileWatch pileWatch;
+    public monitoring.PileLedger pileLedger;
     public monitoring.CharacterItems characterItems;
     public nurgling.minelevel.MineLevelTracker mineLevel;
     public nurgling.widgets.ForageSearchWindow forageSearchWindow = null;
@@ -300,6 +301,7 @@ public class NGameUI extends GameUI
         levelPlans = nurgling.sessions.SessionManager.getInstance().levelPlans(genus);
         forageRecorder = new nurgling.forage.ForageRecorder(this);
         pileWatch = new monitoring.PileWatch(this);
+        pileLedger = new monitoring.PileLedger(this);
         characterItems = new monitoring.CharacterItems(this);
         mineLevel = new nurgling.minelevel.MineLevelTracker(this, nurgling.sessions.SessionManager.getInstance().mineLevels(genus));
         timerNotifier = new nurgling.timers.TimerNotifier(this);
@@ -396,6 +398,8 @@ public class NGameUI extends GameUI
             forageRecorder.tick();
         if(pileWatch != null)
             pileWatch.tick();
+        if(pileLedger != null)
+            pileLedger.tick();
         if(characterItems != null)
             characterItems.tick();
         if(mineLevel != null)

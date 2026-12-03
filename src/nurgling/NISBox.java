@@ -141,4 +141,11 @@ public class NISBox extends ISBox
             }
         }
     }
+
+    @Override
+    public void wdgmsg(String msg, Object... args)
+    {
+        nurgling.widgets.BulkStorageWindowExtension.noteBox(this, msg, args);
+        super.wdgmsg(msg, args);
+    }
 }

@@ -1643,6 +1643,8 @@ public class NMapView extends MapView implements Widget.CursorQuery.Handler
     public void wdgmsg(String msg, Object... args) {
         if("place".equals(msg) && ui != null && ui.core != null)
             ui.core.notePlace(args);
+        if(ui != null && ui.gui instanceof NGameUI && ((NGameUI) ui.gui).pileLedger != null)
+            ((NGameUI) ui.gui).pileLedger.noteMapMsg(msg, args);
         if("click".equals(msg) && ui != null) {
             if(ui.core != null)
                 ui.core.noteMapClick(args);
