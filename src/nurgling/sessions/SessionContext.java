@@ -499,11 +499,12 @@ public class SessionContext {
             session.close();
         }
 
-        // Destroy the UI
+        /* Not under synchronized (ui): UI.destroy() first waits for the UI's queued widget commands,
+         * and each of those takes the UI lock on the loader thread. Holding the lock here would make
+         * that wait endless and freeze the window, which also draws under this lock. UI.destroy()
+         * takes the lock itself once the queue is empty. */
         if (ui != null) {
-            synchronized (ui) {
-                ui.destroy();
-            }
+            ui.destroy();
         }
     }
 
