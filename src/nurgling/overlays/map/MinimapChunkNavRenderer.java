@@ -15,8 +15,8 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Renders ChunkNav exploration overlay on the minimap.
- * Shows 5x5 = 25 sections per chunk: green if fully observed, red if any tile unobserved.
+ * Renders ChunkNav exploration overlay on the minimap: nothing over explored ground, a hatched fog over the
+ * sections (5x5 per chunk) that still have unseen tiles, and a faint outline where the recorded area ends.
  * Simple approach: iterate MCache grids directly, use p2c() for screen positions.
  */
 public class MinimapChunkNavRenderer {
@@ -28,9 +28,11 @@ public class MinimapChunkNavRenderer {
     // Note: ChunkNavData uses 200x200 cells internally, but overlay renders at tile resolution
     private static final int RENDER_PIXELS_PER_SECTION = MCache.cmaps.x / SECTIONS_PER_SIDE; // 100/5 = 20
 
-    // Colors for section states
-    private static final Color OBSERVED_COLOR = new Color(0, 200, 0, 100);    // Green, semi-transparent
-    private static final Color UNOBSERVED_COLOR = new Color(200, 0, 0, 100);  // Red, semi-transparent
+    // Unseen sections: a dark wash with light diagonal hatching; the recorded area's edge: a faint accent line
+    private static final Color FOG = new Color(12, 18, 20, 80);
+    private static final Color HATCH = new Color(205, 214, 214, 120);
+    private static final Color EDGE = new Color(233, 156, 84, 150);
+    private static final int HATCH_EVERY = 5;
 
     // Cache for overlay textures (keyed by grid ID)
     private static final Map<Long, OverlayCache> textureCache = new HashMap<>();
@@ -38,6 +40,7 @@ public class MinimapChunkNavRenderer {
     private static class OverlayCache {
         Tex texture;
         boolean[] sectionStates;
+        int edges;
     }
 
     /**
@@ -133,8 +136,16 @@ public class MinimapChunkNavRenderer {
                         continue;
                     }
 
+                    // Sides where the neighbouring grid has no ChunkNav data: the edge of the recorded area
+                    int edges = 0;
+                    int[][] sides = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
+                    for (int i = 0; i < 4; i++) {
+                        MCache.Grid nb = mcache.grids.get(grid.gc.add(sides[i][0], sides[i][1]));
+                        if (nb == null || graph.getChunk(nb.id) == null) edges |= 1 << i;
+                    }
+
                     // Get overlay texture
-                    Tex overlayTex = getOverlayTexture(grid.id, sectionStates);
+                    Tex overlayTex = getOverlayTexture(grid.id, sectionStates, edges);
                     if (overlayTex == null) {
                         continue;
                     }
@@ -165,22 +176,24 @@ public class MinimapChunkNavRenderer {
     /**
      * Get or create overlay texture for a grid.
      */
-    private static Tex getOverlayTexture(long gridId, boolean[] sectionStates) {
+    private static Tex getOverlayTexture(long gridId, boolean[] sectionStates, int edges) {
         OverlayCache cache = textureCache.get(gridId);
 
         // Check if cache is valid
-        if (cache != null && statesMatch(cache.sectionStates, sectionStates)) {
+        if (cache != null && cache.edges == edges && statesMatch(cache.sectionStates, sectionStates)) {
             return cache.texture;
         }
 
         // Generate new overlay
-        BufferedImage overlayBuf = renderSectionOverlay(sectionStates);
+        BufferedImage overlayBuf = renderSectionOverlay(sectionStates, edges);
         Tex overlayTex = new TexI(overlayBuf);
 
         // Update cache
+        if (cache != null && cache.texture != null) cache.texture.dispose();
         cache = new OverlayCache();
         cache.texture = overlayTex;
         cache.sectionStates = sectionStates.clone();
+        cache.edges = edges;
         textureCache.put(gridId, cache);
 
         return overlayTex;
@@ -196,9 +209,10 @@ public class MinimapChunkNavRenderer {
     }
 
     /**
-     * Render the section overlay image (5x5 grid = 25 sections).
+     * Render the section overlay image (5x5 grid = 25 sections): fog over unseen sections, an edge line on the
+     * sides in {@code edges} (bit 0 north, 1 east, 2 south, 3 west).
      */
-    private static BufferedImage renderSectionOverlay(boolean[] sectionStates) {
+    private static BufferedImage renderSectionOverlay(boolean[] sectionStates, int edges) {
         WritableRaster buf = PUtils.imgraster(MCache.cmaps);
 
         int width = MCache.cmaps.x;  // 100
@@ -213,7 +227,12 @@ public class MinimapChunkNavRenderer {
                 int sy = y / RENDER_PIXELS_PER_SECTION;  // 0-4
                 int section = sy * SECTIONS_PER_SIDE + sx;  // 0-24
 
-                Color col = sectionStates[section] ? OBSERVED_COLOR : UNOBSERVED_COLOR;
+                boolean edge = ((edges & 1) != 0 && y == 0) || ((edges & 2) != 0 && x == width - 1)
+                        || ((edges & 4) != 0 && y == height - 1) || ((edges & 8) != 0 && x == 0);
+                Color col;
+                if (edge) col = EDGE;
+                else if (sectionStates[section]) continue;
+                else col = ((x + y) % HATCH_EVERY == 0) ? HATCH : FOG;
 
                 buf.setSample(x, y, 0, col.getRed());
                 buf.setSample(x, y, 1, col.getGreen());

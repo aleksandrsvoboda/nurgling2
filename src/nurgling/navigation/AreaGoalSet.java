@@ -111,7 +111,7 @@ public final class AreaGoalSet {
         return tiles.keySet();
     }
 
-    static boolean isTileWalkable(ChunkNavData chunk, int tileX, int tileY) {
+    public static boolean isTileWalkable(ChunkNavData chunk, int tileX, int tileY) {
         int cx = tileX * ChunkNavConfig.CELLS_PER_TILE, cy = tileY * ChunkNavConfig.CELLS_PER_TILE;
         byte[][] w = chunk.walkability;
         return w[cx][cy] == 0 || w[cx + 1][cy] == 0 || w[cx][cy + 1] == 0 || w[cx + 1][cy + 1] == 0;

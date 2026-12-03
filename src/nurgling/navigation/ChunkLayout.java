@@ -12,7 +12,7 @@ import java.util.*;
  * each other (a chunk reached at two positions) the component is marked {@code geometric = false} and the planner
  * plans there without a distance estimate.
  */
-final class ChunkLayout {
+public final class ChunkLayout {
     final ChunkNavData[] chunks;
     final int[] comp;
     final int[] gx;
@@ -86,7 +86,7 @@ final class ChunkLayout {
     }
 
     /** The same rule as UnifiedTilePathfinder's edge crossing. */
-    static boolean walkable(ChunkNavData a, ChunkNavData b) {
+    public static boolean walkable(ChunkNavData a, ChunkNavData b) {
         if (!Objects.equals(a.layer, b.layer)) return false;
         if (a.instanceId == 0 || b.instanceId == 0) return false;
         return a.instanceId == b.instanceId;
