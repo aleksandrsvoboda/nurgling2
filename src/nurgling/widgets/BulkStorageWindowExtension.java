@@ -6,10 +6,8 @@ import nurgling.NCore;
 import nurgling.NConfig;
 import nurgling.NISBox;
 import nurgling.NUtils;
-import nurgling.areas.NArea;
 import nurgling.tools.LiquidContent;
 
-import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -23,12 +21,14 @@ import java.util.concurrent.ConcurrentHashMap;
  * cannot see: their windows hold an ISBox or a RelCont, never an NInventory.
  *
  * <p>A zero-size tracker widget is added to the window. It binds to the gob the window was opened
- * on, keeps the latest reading of the window while it is open, and when the window goes away
- * replaces the gob's storage rows with that reading. The rows go into storageitems like any
- * container's, tagged in the coordinates column so readers can tell them apart:
+ * on and keeps the latest reading of the window while it is open. The rows go into storageitems
+ * like any container's, tagged in the coordinates column so readers can tell them apart:
  * <ul>
- *   <li>a stockpile gets one row per item, quality unknown (null), coordinates "#pile:&lt;i&gt;";</li>
- *   <li>a barrel or cistern gets one row, coordinates "#bulk:&lt;amount&gt; &lt;unit&gt;".</li>
+ *   <li>a stockpile gets one row per item, quality unknown (null), coordinates "#pile:&lt;i&gt;",
+ *       i its height in the pile. The window names only the general kind, so which kinds are in
+ *       it is learned by monitoring.PileLedger; on close the window's count reconciles that;</li>
+ *   <li>a barrel or cistern gets one row, coordinates "#bulk:&lt;amount&gt; &lt;unit&gt;", written
+ *       when the window goes away.</li>
  * </ul>
  */
 public final class BulkStorageWindowExtension {
@@ -89,71 +89,21 @@ public final class BulkStorageWindowExtension {
     }
 
     /**
-     * A stockpile window shows one icon for the whole pile, which for a mixed kind of pile (fish,
-     * onions, boards) is only the general kind. Piles are rarely mixed in practice, so when the pile
-     * stands in an area whose PUT list has exactly one entry of that kind, assume the pile holds that.
-     * An entry is of that kind when it is the same resource, the same resource family
-     * ("fish-mackerel" / "fish"), or one name contains the other ("Red Onion" / "Onion").
-     * With no entry of that kind, a pile in an area that PUTs exactly one item is assumed to hold it.
-     * @return the assumed item name, or null to keep what the window says
+     * A message from a pile window's box: hand it to the session's ledger with the pile the window
+     * belongs to, so puts and takes made through the window are counted.
      */
-    static String assumedPileItem(Gob pile, String windowName, String windowRes) {
-        MCache map = pile.glob.map;
-        Coord tile = pile.rc.floor(MCache.tilesz);
-        MCache.Grid grid;
-        try {
-            grid = map.getgridt(tile);
-        } catch (Loading l) {
-            return null;
-        }
-        Coord local = tile.sub(grid.ul);
-        List<NArea> areas;
-        try {
-            areas = new ArrayList<>(map.areas.values());
-        } catch (java.util.ConcurrentModificationException e) {
-            return null; // area sync is replacing areas right now; keep what the window says
-        }
-        java.util.Set<String> all = new java.util.LinkedHashSet<>();
-        java.util.Set<String> sameKind = new java.util.LinkedHashSet<>();
-        for (NArea area : areas) {
-            if (area.isDisabled() || area.jout == null)
-                continue;
-            NArea.VArea va = area.space.space.get(grid.id);
-            if (va == null || !va.area.contains(local))
-                continue;
-            for (int i = 0; i < area.jout.length(); i++) {
-                JSONObject entry = area.jout.optJSONObject(i);
-                if (entry == null)
-                    continue;
-                String name = entry.optString("name", null);
-                if (name == null)
-                    continue;
-                all.add(name);
-                if (sameKind(windowName, windowRes, name, entry.optString("static", null)))
-                    sameKind.add(name);
+    public static void noteBox(Widget box, String msg, Object[] args) {
+        if (box.parent == null || !(box.ui != null && box.ui.gui instanceof nurgling.NGameUI))
+            return;
+        monitoring.PileLedger ledger = ((nurgling.NGameUI) box.ui.gui).pileLedger;
+        if (ledger == null)
+            return;
+        for (Widget w = box.parent.child; w != null; w = w.next) {
+            if (w instanceof Tracker && ((Tracker) w).pile && !((Tracker) w).dead) {
+                ledger.noteBoxMsg(((Tracker) w).gob, msg, args);
+                return;
             }
         }
-        if (sameKind.size() == 1)
-            return sameKind.iterator().next();
-        // The window often names only a broad pile kind ("Stone" for slag, "Trash" for intestines)
-        // that shares nothing with the item; a single-purpose area is then the best evidence.
-        if (sameKind.isEmpty() && all.size() == 1)
-            return all.iterator().next();
-        return null;
-    }
-
-    private static boolean sameKind(String windowName, String windowRes, String name, String res) {
-        if (windowRes != null && res != null && (windowRes.equals(res) || resFamily(windowRes).equals(resFamily(res))))
-            return true;
-        String a = windowName.toLowerCase(), b = name.toLowerCase();
-        return a.contains(b) || b.contains(a);
-    }
-
-    /** "gfx/invobjs/fish-mackerel" -> "fish". */
-    private static String resFamily(String res) {
-        String base = res.substring(res.lastIndexOf('/') + 1);
-        int dash = base.indexOf('-');
-        return dash > 0 ? base.substring(0, dash) : base;
     }
 
     private static class Tracker extends Widget {
@@ -231,6 +181,9 @@ public final class BulkStorageWindowExtension {
                             if (tt != null) {
                                 pileName = tt.text();
                                 pileRes = res.name;
+                                // The pile is stored under this name; remember its sprite so the
+                                // container icons can show a general kind ("Hide") the catalogue lacks.
+                                nurgling.tools.SeenItemIcons.seen(pileName, pileRes);
                             }
                         } catch (Loading l) {
                             return;
@@ -262,18 +215,17 @@ public final class BulkStorageWindowExtension {
                     return;
                 // Taking the last item destroys the pile, and its gob with it.
                 boolean gone = (ui != null && ui.sess != null && ui.sess.glob.oc.getgob(gob.id) == null);
-                if (!gone) {
-                    String item = assumedPileItem(gob, pileName, pileRes);
-                    if (item == null)
-                        item = pileName;
-                    else
-                        System.out.println("[BulkStorage] pile " + pileName + " assumed to hold " + item + " (area PUT)");
-                    for (int i = 0; i < pileCount; i++) {
-                        rows.add(new ItemWatcher.Row(
-                            NUtils.calculateSHA256(hash + "|" + item + "|" + PILE_TAG + i),
-                            item, null, PILE_TAG + i));
-                    }
-                }
+                // The window gives only the total and the general kind; which kinds are in it is
+                // the ledger's, which brings its stack in line with this count.
+                monitoring.PileLedger ledger = (ui != null && ui.gui instanceof nurgling.NGameUI)
+                        ? ((nurgling.NGameUI) ui.gui).pileLedger : null;
+                if (ledger == null)
+                    return;
+                int count = gone ? 0 : pileCount;
+                System.out.println("[BulkStorage] pile " + pileName + " window shows " + count + " for " + hash.substring(0, 8));
+                ledger.reconcile(new monitoring.PileLedger.Reconcile(hash, pileName, count,
+                        gob.ngob.storageGridId(), gob.ngob.storageCoord().toString()));
+                return;
             } else {
                 if (liquid == null)
                     return;
@@ -293,7 +245,7 @@ public final class BulkStorageWindowExtension {
                     }
                 }
             }
-            System.out.println("[BulkStorage] " + (pile ? "pile " + pileName : "liquid " + (liquid.isEmpty() ? "empty" : liquid.name))
+            System.out.println("[BulkStorage] liquid " + (liquid.isEmpty() ? "empty" : liquid.name)
                 + " -> " + rows.size() + " row(s) for " + hash.substring(0, 8));
             NCore.writeBulkStorage(hash, gob.ngob.storageGridId(), gob.ngob.storageCoord().toString(), rows);
         }

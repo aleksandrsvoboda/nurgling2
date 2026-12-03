@@ -116,7 +116,9 @@ public final class StorageIconCache {
             StorageItemDao.Kind k = kinds.get(row.name);
             int count = (k == null ? 0 : k.count) + 1;
             double qs = (k == null ? 0 : k.qualitySum) + (row.quality == null ? 0 : row.quality);
-            kinds.put(row.name, new StorageItemDao.Kind(hash, row.name, count, qs));
+            int general = (k == null ? 0 : k.general)
+                    + (row.coordinates != null && row.coordinates.endsWith("?") ? 1 : 0);
+            kinds.put(row.name, new StorageItemDao.Kind(hash, row.name, count, qs, general));
         }
         long now = System.currentTimeMillis();
         Slot slot = slots.computeIfAbsent(hash, h -> new Slot());
@@ -140,23 +142,33 @@ public final class StorageIconCache {
 
     /**
      * The item with the most rows; on a tie the one with the higher summed quality, then the name
-     * that sorts first, so the pick doesn't change between fetches.
+     * that sorts first, so the pick doesn't change between fetches. Pile rows of only the general
+     * kind ("Hide", see PileLedger) count only when no specific kind is known, and are not
+     * counted among the others then.
      */
     static Entry pickPrimary(List<StorageItemDao.Kind> kinds) {
+        boolean anyKnown = false;
+        for (StorageItemDao.Kind k : kinds)
+            if (k.name != null && k.count > k.general)
+                anyKnown = true;
         StorageItemDao.Kind best = null;
+        int bestScore = 0;
         for (StorageItemDao.Kind k : kinds) {
-            if (k.name == null)
+            int score = anyKnown ? k.count - k.general : k.count;
+            if (k.name == null || score <= 0)
                 continue;
-            if (best == null || k.count > best.count
-                    || (k.count == best.count && (k.qualitySum > best.qualitySum
-                        || (k.qualitySum == best.qualitySum && k.name.compareTo(best.name) < 0))))
+            if (best == null || score > bestScore
+                    || (score == bestScore && (k.qualitySum > best.qualitySum
+                        || (k.qualitySum == best.qualitySum && k.name.compareTo(best.name) < 0)))) {
                 best = k;
+                bestScore = score;
+            }
         }
         if (best == null)
             return EMPTY;
         int others = 0;
         for (StorageItemDao.Kind k : kinds)
-            if (k.name != null && k != best)
+            if (k.name != null && k != best && (anyKnown ? k.count - k.general : k.count) > 0)
                 others++;
         return new Entry(best.name, others);
     }

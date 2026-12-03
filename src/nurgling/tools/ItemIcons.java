@@ -29,6 +29,14 @@ public final class ItemIcons {
             for(Map.Entry<String,String> seed:Map.of("barley seeds","barley","wheat seeds","wheat",
                     "millet seeds","millet","green kale seeds","greenkale").entrySet())
                 names.putIfAbsent(seed.getKey(),new JSONObject().put("static","gfx/invobjs/seed-"+seed.getValue()));
+            // Liquids as barrels and cisterns name them. The milk kinds have no item of their own
+            // (the server only names them), so they all show the one milk sprite.
+            for(Map.Entry<String,String> liquid:Map.of("milk","milk","cowsmilk","milk","goatsmilk","milk",
+                    "sheepsmilk","milk","generic milk","milk","tanning fluid","tanfluid","water","water").entrySet())
+                names.putIfAbsent(liquid.getKey(),new JSONObject().put("static","gfx/invobjs/"+liquid.getValue()));
+            // General kinds a stockpile window names a mixed pile by, which are no item of their own.
+            for(Map.Entry<String,String> kind:Map.of("hide","hide","prepared animal hide","prephide").entrySet())
+                names.putIfAbsent(kind.getKey(),new JSONObject().put("static","gfx/invobjs/"+kind.getValue()));
         }
     }
     private static String normalize(String name) {

@@ -10,7 +10,11 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class StorageIconCacheTest {
     private static Kind k(String name, int count, double qs) {
-        return new Kind("c", name, count, qs);
+        return new Kind("c", name, count, qs, 0);
+    }
+
+    private static Kind general(String name, int count) {
+        return new Kind("c", name, count, 0, count);
     }
 
     @Test
@@ -38,6 +42,20 @@ class StorageIconCacheTest {
     void noRowsIsEmpty() {
         StorageIconCache.Entry e = StorageIconCache.pickPrimary(Collections.emptyList());
         assertNull(e.primary);
+        assertEquals(0, e.others);
+    }
+
+    @Test
+    void generalKindLosesToAnySpecificKind() {
+        StorageIconCache.Entry e = StorageIconCache.pickPrimary(List.of(general("Hide", 30), k("Fresh Bear Hide", 2, 0), k("Fresh Boarhide", 1, 0)));
+        assertEquals("Fresh Bear Hide", e.primary);
+        assertEquals(1, e.others);
+    }
+
+    @Test
+    void onlyGeneralKindStillShows() {
+        StorageIconCache.Entry e = StorageIconCache.pickPrimary(List.of(general("Hide", 30)));
+        assertEquals("Hide", e.primary);
         assertEquals(0, e.others);
     }
 }

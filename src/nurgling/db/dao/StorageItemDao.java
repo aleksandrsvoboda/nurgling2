@@ -185,12 +185,15 @@ public class StorageItemDao {
         public final String name;
         public final int count;
         public final double qualitySum;
+        /** Of those, pile rows of only the general kind the window showed (coordinates end in "?"). */
+        public final int general;
 
-        public Kind(String container, String name, int count, double qualitySum) {
+        public Kind(String container, String name, int count, double qualitySum, int general) {
             this.container = container;
             this.name = name;
             this.count = count;
             this.qualitySum = qualitySum;
+            this.general = general;
         }
     }
 
@@ -203,12 +206,13 @@ public class StorageItemDao {
         if (containers.isEmpty())
             return kinds;
         String marks = String.join(", ", java.util.Collections.nCopies(containers.size(), "?"));
-        try (ResultSet rs = adapter.executeQuery("SELECT container, name, COUNT(*) AS n, SUM(quality) AS qs " +
+        try (ResultSet rs = adapter.executeQuery("SELECT container, name, COUNT(*) AS n, SUM(quality) AS qs, " +
+                                                "SUM(CASE WHEN coordinates LIKE '%?' THEN 1 ELSE 0 END) AS g " +
                                                 "FROM storageitems WHERE container IN (" + marks + ") " +
                                                 "GROUP BY container, name", containers.toArray())) {
             while (rs.next()) {
                 kinds.add(new Kind(rs.getString("container"), rs.getString("name"),
-                    rs.getInt("n"), rs.getDouble("qs")));
+                    rs.getInt("n"), rs.getDouble("qs"), rs.getInt("g")));
             }
         }
         return kinds;
