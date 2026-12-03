@@ -84,9 +84,21 @@ public class NInventory extends Inventory
         "Coffer",
         "Large Chest",
         "Metal Cabinet",
-        "Stonecasket"
+        "Stonecasket",
+        "Jotun Clam"
     );
     
+    /** Whether a container window with this caption is recorded in the storage database. */
+    public static boolean isIndexableCaption(String caption) {
+        if (caption == null)
+            return false;
+        for (String containerType : INDEXABLE_CONTAINERS) {
+            if (caption.contains(containerType))
+                return true;
+        }
+        return false;
+    }
+
     /**
      * Check if this inventory should be indexed in database
      */
@@ -107,12 +119,9 @@ public class NInventory extends Inventory
         // Check parent window title
         Window wnd = getparent(Window.class);
         if (wnd != null && wnd.cap != null) {
-            String title = wnd.cap;
-            for (String containerType : INDEXABLE_CONTAINERS) {
-                if (title.contains(containerType)) {
-                    isIndexable = true;
-                    return true;
-                }
+            if (isIndexableCaption(wnd.cap)) {
+                isIndexable = true;
+                return true;
             }
         }
         

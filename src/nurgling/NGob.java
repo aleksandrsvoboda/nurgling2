@@ -175,6 +175,7 @@ public class NGob
     
     // Flag to track if crop marker was already added
     private boolean cropMarkerAdded = false;
+    private boolean storageIconAdded = false;
     // Flag to track if garden pot marker was already added
     private boolean gardenPotMarkerAdded = false;
 
@@ -893,6 +894,16 @@ public class NGob
                                     owner.alarmWdg.addBorka(gob.id);
                                 }
                         ));
+                    }
+
+                    if (!storageIconAdded)
+                    {
+                        Float iconZ = NStorageIconOverlay.heightFor(name);
+                        if (iconZ != null)
+                        {
+                            parent.addcustomol(new NStorageIconOverlay(parent, iconZ));
+                            storageIconAdded = true;
+                        }
                     }
 
                     if (NParser.checkName(name, PLANTS_ALIAS) && cachedShowCropStage && !cropMarkerAdded)

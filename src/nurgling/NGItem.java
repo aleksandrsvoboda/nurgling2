@@ -200,6 +200,8 @@ public class NGItem extends GItem
             }
             if(name!=null)
             {
+                // Names the offline icon catalogue lacks still get an icon: this item's own sprite.
+                nurgling.tools.SeenItemIcons.seen(name, res.get().name);
                 DiscoveryTracker discoveries = DiscoveryTracker.of(this);
                 if (discoveries != null)
                     discoveries.named(this);

@@ -179,6 +179,41 @@ public class StorageItemDao {
         return items;
     }
 
+    /** How many rows of one item name a container holds. */
+    public static class Kind {
+        public final String container;
+        public final String name;
+        public final int count;
+        public final double qualitySum;
+
+        public Kind(String container, String name, int count, double qualitySum) {
+            this.container = container;
+            this.name = name;
+            this.count = count;
+            this.qualitySum = qualitySum;
+        }
+    }
+
+    /**
+     * Count the rows of each item name in each of the given containers. A container with no rows
+     * has no kinds in the result.
+     */
+    public List<Kind> loadKindsByContainers(DatabaseAdapter adapter, java.util.Collection<String> containers) throws SQLException {
+        List<Kind> kinds = new ArrayList<>();
+        if (containers.isEmpty())
+            return kinds;
+        String marks = String.join(", ", java.util.Collections.nCopies(containers.size(), "?"));
+        try (ResultSet rs = adapter.executeQuery("SELECT container, name, COUNT(*) AS n, SUM(quality) AS qs " +
+                                                "FROM storageitems WHERE container IN (" + marks + ") " +
+                                                "GROUP BY container, name", containers.toArray())) {
+            while (rs.next()) {
+                kinds.add(new Kind(rs.getString("container"), rs.getString("name"),
+                    rs.getInt("n"), rs.getDouble("qs")));
+            }
+        }
+        return kinds;
+    }
+
     /**
      * Load storage items by container
      */

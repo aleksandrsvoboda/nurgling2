@@ -81,6 +81,10 @@ public final class ItemIcons {
             found = catalog.categories.get(key);
         }
         if(found==null)found=fallbacks.get(normalize(name));
+        if(found==null) {
+            String seen=SeenItemIcons.get(name);
+            if(seen!=null)found=new JSONObject().put("static",seen);
+        }
         if(found == null && resource != null && (resource.startsWith("gfx/") || resource.startsWith("paginae/") || resource.startsWith("nurgling/")))
             found = new JSONObject().put("static", resource);
         return found == null ? null : new JSONObject(found.toString());
