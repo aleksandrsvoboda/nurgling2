@@ -5,6 +5,9 @@ import static haven.Resource.imgc;
 import haven.render.*;
 import haven.res.ui.rbuff.*;
 import nurgling.*;
+import nurgling.combat.CreatureDamage;
+import nurgling.combat.CreatureHp;
+import nurgling.conf.NAreaRad;
 import nurgling.iteminfo.*;
 
 import java.awt.*;
@@ -45,6 +48,17 @@ public class NRelation extends Sprite implements RenderTree.Node, PView.Render2D
 	}
 	ArrayList<RelBuff> buffs = new ArrayList<>();
 	Gob gob;
+
+	/* Creature HP bar. hpMax < 0 means no bar: not a listed creature, or the option is off. */
+	static final Text.Furnace hpfnd = new PUtils.BlurFurn(new Text.Foundry(Text.sans.deriveFont(Font.BOLD), 10, Color.WHITE).aa(true), 1, 1, Color.BLACK);
+	static final Color hpBack = new Color(0, 0, 0, 160);
+	static final Color hpFill = new Color(192, 57, 43, 220);
+	int hpCur = -1;
+	int hpMax = -1;
+	boolean hpGrown = false;
+	/* Label built on the tick thread when the numbers change, uploaded once by draw. */
+	final java.util.concurrent.atomic.AtomicReference<Text> hpPending = new java.util.concurrent.atomic.AtomicReference<>();
+	TexI hpText = null;
 
 	static int delta;
 	public static HashMap<Integer, TexI> corn = new HashMap<>();
@@ -204,10 +218,61 @@ public class NRelation extends Sprite implements RenderTree.Node, PView.Render2D
 						agidelta = g3;
 					}
 				}
+				updateHp();
 				return false;
 			}
 		}
 		return true;
+	}
+
+	private void updateHp()
+	{
+		Object show = NConfig.get(NConfig.Key.combatShowCreatureHp);
+		int listed = (gob.ngob == null) ? -1 : CreatureHp.max(gob.ngob.name);
+		NGameUI gui = (listed < 0 || Boolean.FALSE.equals(show)) ? null : NGob.ownerGui(gob);
+		if(gui == null)
+		{
+			hpMax = -1;
+			return;
+		}
+		if(NAreaRad.isDownOrDead(gob))
+		{
+			gui.creatureDamage.forget(gob.id);
+			hpMax = -1;
+			return;
+		}
+		CreatureDamage.Estimate est = CreatureDamage.estimate(listed, gui.creatureDamage.taken(gob.id, Utils.rtime()));
+		if(est.cur != hpCur || est.max != hpMax || est.grown != hpGrown)
+		{
+			hpCur = est.cur;
+			hpMax = est.max;
+			hpGrown = est.grown;
+			hpPending.set(hpfnd.render((est.grown ? "\u2248 " : "") + est.cur + " / " + est.max));
+		}
+	}
+
+	private void drawHp(GOut g, Coord start)
+	{
+		Text upd = hpPending.getAndSet(null);
+		if(upd != null)
+		{
+			if(hpText != null)
+				hpText.dispose();
+			hpText = new TexI(upd.img);
+		}
+		/* Top of the stack, just above the cooldown bar (which spans 75..55 px above start), so
+		 * it stays clear of the damage numbers drawn below the openings. */
+		Coord sz = UI.scale(80, 12);
+		Coord ul = start.add(-sz.x / 2, -UI.scale(79) - sz.y);
+		g.chcolor(hpBack);
+		g.frect(ul, sz);
+		g.chcolor(hpFill);
+		g.frect(ul, Coord.of((int)((long)sz.x * hpCur / hpMax), sz.y));
+		g.chcolor(Color.BLACK);
+		g.rect(ul, sz);
+		g.chcolor();
+		if(hpText != null)
+			g.aimage(hpText, ul.add(sz.div(2)), 0.5, 0.5);
 	}
 
 	@Override
@@ -257,5 +322,7 @@ public class NRelation extends Sprite implements RenderTree.Node, PView.Render2D
 			g.aimage(duration_lefttex, start.sub(UI.scale(0, 65)), 0.5, 0.5);
 		}
 		g.aimage(agidelta, start.add(UI.scale(50,-35)), 0.5, 0.5);
+		if(hpMax > 0)
+			drawHp(g, start);
 	}
 }

@@ -22,6 +22,7 @@ public class Score implements Sprite.Factory {
 	int col = sdt.uint16();
 	if(owner instanceof Gob.Overlay) {
 		NDMGOverlay.IsDMG(col, num, ((Gob.Overlay) owner).gob);
+		nurgling.combat.CreatureDamage.score(((Gob.Overlay) owner).gob, col, fl, num);
 	}
 	String buf;
 	int t = (fl & 6) >> 1;
