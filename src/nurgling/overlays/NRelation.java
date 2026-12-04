@@ -260,10 +260,10 @@ public class NRelation extends Sprite implements RenderTree.Node, PView.Render2D
 				hpText.dispose();
 			hpText = new TexI(upd.img);
 		}
-		/* Top of the stack, just above the cooldown bar (which spans 75..55 px above start), so
-		 * it stays clear of the damage numbers drawn below the openings. */
+		/* Centred 15 px above start: under the IP row (35 px up) and over the damage-number box,
+		 * which is drawn lower on the gob. */
 		Coord sz = UI.scale(80, 12);
-		Coord ul = start.add(-sz.x / 2, -UI.scale(79) - sz.y);
+		Coord ul = start.add(-sz.x / 2, -UI.scale(15) - sz.y / 2);
 		g.chcolor(hpBack);
 		g.frect(ul, sz);
 		g.chcolor(hpFill);
