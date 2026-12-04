@@ -104,6 +104,62 @@ public class NWItem extends WItem
         return nlongtip;
     }
 
+    /** What this item is for the arrow count, decided once its resource has loaded. */
+    private enum AmmoKind { UNKNOWN, NONE, BOW, QUIVER }
+    private AmmoKind ammoKind = AmmoKind.UNKNOWN;
+    private int ammoShown = -1;
+    private Tex ammoTex = null;
+
+    /**
+     * Arrows to show on this item: an equipped bow shows all the character carries, a quiver
+     * what it holds; -1 for anything else. Read in draw, which the quick-equip bar also calls.
+     */
+    private int ammo()
+    {
+        if (ammoKind == AmmoKind.UNKNOWN) {
+            String res = nurgling.equipment.AmmoCounter.resname(item);
+            if (res == null)
+                return -1;
+            ammoKind = nurgling.equipment.AmmoCounter.isBow(res) ? AmmoKind.BOW
+                    : nurgling.equipment.AmmoCounter.isQuiver(res) ? AmmoKind.QUIVER : AmmoKind.NONE;
+        }
+        switch (ammoKind) {
+            case BOW:
+                if (!(parent instanceof nurgling.widgets.NEquipory) || ui == null || ui.gui == null || ui.gui.ammo == null)
+                    return -1;
+                return ui.gui.ammo.count();
+            case QUIVER:
+                return nurgling.equipment.AmmoCounter.arrowsIn(item);
+            default:
+                return -1;
+        }
+    }
+
+    @Override
+    public void draw(GOut g)
+    {
+        super.draw(g);
+        int n = ammo();
+        if (n != ammoShown) {
+            if (ammoTex != null)
+                ammoTex.dispose();
+            ammoTex = (n < 0) ? null : nurgling.equipment.AmmoCounter.render(n);
+            ammoShown = n;
+        }
+        if (ammoTex != null)
+            g.aimage(ammoTex, Coord.z, 0, 0);
+    }
+
+    @Override
+    public void destroy()
+    {
+        if (ammoTex != null) {
+            ammoTex.dispose();
+            ammoTex = null;
+        }
+        super.destroy();
+    }
+
     @Override
     public void tick(double dt)
     {

@@ -64,6 +64,7 @@ public class NGameUI extends GameUI
     public monitoring.PileWatch pileWatch;
     public monitoring.PileLedger pileLedger;
     public monitoring.CharacterItems characterItems;
+    public nurgling.equipment.AmmoCounter ammo;
     public nurgling.minelevel.MineLevelTracker mineLevel;
     public nurgling.widgets.ForageSearchWindow forageSearchWindow = null;
     public nurgling.timers.TimerNotifier timerNotifier;
@@ -303,6 +304,7 @@ public class NGameUI extends GameUI
         pileWatch = new monitoring.PileWatch(this);
         pileLedger = new monitoring.PileLedger(this);
         characterItems = new monitoring.CharacterItems(this);
+        ammo = new nurgling.equipment.AmmoCounter(this);
         mineLevel = new nurgling.minelevel.MineLevelTracker(this, nurgling.sessions.SessionManager.getInstance().mineLevels(genus));
         timerNotifier = new nurgling.timers.TimerNotifier(this);
         taskDeadlines = new nurgling.todo.TaskDeadlines(this);
@@ -402,6 +404,8 @@ public class NGameUI extends GameUI
             pileLedger.tick();
         if(characterItems != null)
             characterItems.tick();
+        if(ammo != null)
+            ammo.tick();
         if(mineLevel != null)
             mineLevel.tick();
         /* Last, so widgets that show themselves every tick are hidden again before anything is drawn. */
