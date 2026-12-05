@@ -62,6 +62,7 @@ public class QoL extends Panel {
     private Label fishNodeLinkLabel;
     private CheckBox disableEasterEggs;
     private CheckBox simpleInspect;
+    private CheckBox localResTracking;
     private CheckBox alwaysObfuscate;
     private CheckBox randomAreaColor;
     private CheckBox treeScaleDisableZoomHide;
@@ -184,6 +185,8 @@ public class QoL extends Panel {
         }
         leftPrev = showTerrainName = leftColumn.add(new CheckBox(L10n.get("qol.show_terrain_name")), leftPrev.pos("bl").adds(-10, 5));
         leftPrev = simpleInspect = leftColumn.add(new CheckBox(L10n.get("qol.simple_inspect")), leftPrev.pos("bl").adds(0, 5));
+        leftPrev = localResTracking = leftColumn.add(new CheckBox(L10n.get("qol.localres_tracking")), leftPrev.pos("bl").adds(0, 5));
+        localResTracking.settip(L10n.get("qol.localres_tracking_tip"));
         leftPrev = shortCupboards = leftColumn.add(new CheckBox(L10n.get("qol.short_cupboards")), leftPrev.pos("bl").adds(0, 5));
         leftPrev = shortPalisades = leftColumn.add(new CheckBox(L10n.get("qol.short_palisades")), leftPrev.pos("bl").adds(0, 5));
         leftPrev = shortWalls = leftColumn.add(new CheckBox(L10n.get("qol.short_walls")), leftPrev.pos("bl").adds(0, 5));
@@ -495,6 +498,7 @@ public class QoL extends Panel {
         reliefStrengthLabel.settext(String.format("%d%%", reliefStrengthSlider.val));
         showTerrainName.a = getBool(NConfig.Key.showTerrainName);
         simpleInspect.a = getBool(NConfig.Key.simpleInspect);
+        localResTracking.a = getBool(NConfig.Key.localResTracking);
         verboseCal.a = getBool(NConfig.Key.verboseCal);
         showPersonalClaims.a = getBool(NConfig.Key.minimapClaimol);
         showVillageClaims.a = getBool(NConfig.Key.minimapVilol);
@@ -722,6 +726,7 @@ public class QoL extends Panel {
 
         NConfig.set(NConfig.Key.showTerrainName, showTerrainName.a);
         NConfig.set(NConfig.Key.simpleInspect, simpleInspect.a);
+        NConfig.set(NConfig.Key.localResTracking, localResTracking.a);
         NConfig.set(NConfig.Key.verboseCal, verboseCal.a);
         NConfig.set(NConfig.Key.disableDrugEffects, disableDrugEffects.a);
         NConfig.set(NConfig.Key.showFishNodes, showFishNodes.a);

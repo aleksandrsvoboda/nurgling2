@@ -72,6 +72,8 @@ public class NGItem extends GItem
         DiscoveryTracker discoveries = DiscoveryTracker.of(this);
         if (discoveries != null)
             discoveries.arrived(this);
+        if (ui != null && ui.gui instanceof NGameUI && ((NGameUI) ui.gui).localRes != null)
+            ((NGameUI) ui.gui).localRes.onItemArrived(this);
     }
 
     public String name()

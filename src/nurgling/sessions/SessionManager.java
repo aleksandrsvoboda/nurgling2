@@ -66,6 +66,7 @@ public class SessionManager {
     /** One timer store per world, shared by every session logged into it; see {@link nurgling.timers.TimerStore}. */
     private final ConcurrentHashMap<String, nurgling.timers.TimerStore> timerStores = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, nurgling.forage.ForageStore> forageStores = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, nurgling.localres.LocalResStore> localResStores = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, nurgling.leveling.LevelPlans> levelPlans = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, nurgling.minelevel.MineLevelStore> mineLevels = new ConcurrentHashMap<>();
 
@@ -613,6 +614,13 @@ public class SessionManager {
         String key = (genus == null || genus.isEmpty()) ? "" : genus;
         return timerStores.computeIfAbsent(key, g -> new nurgling.timers.TimerStore(g,
             nurgling.profiles.ConfigFactory.getConfig(g).getResourceTimersPath()));
+    }
+
+    /** What inspecting localized resources taught this world. Every session on that world gets the same instance. */
+    public nurgling.localres.LocalResStore localResStore(String genus) {
+        String key = (genus == null || genus.isEmpty()) ? "" : genus;
+        return localResStores.computeIfAbsent(key, g -> new nurgling.localres.LocalResStore(
+            nurgling.profiles.ConfigFactory.getConfig(g).getLocalResPath()));
     }
 
     /** Every world that has had a timer store opened this run; the sync service walks these. */
