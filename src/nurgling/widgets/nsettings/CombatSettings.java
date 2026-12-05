@@ -24,6 +24,7 @@ public class CombatSettings extends Panel {
     private final CheckBox showHealthBar;
     private final CheckBox showStaminaBar;
     private final CheckBox includeHHP;
+    private final CheckBox showCreatureHp;
 
     private final NColorWidget colOffbalance;
     private final NColorWidget colReeling;
@@ -64,6 +65,12 @@ public class CombatSettings extends Panel {
         y += line;
         singleRow = add(new CheckBox("Single row for combat moves"), new Coord(margin, y));
         singleRow.tooltip = Text.render("Lay all ten moves out on one row instead of two rows of five. The panel resizes to match.").tex();
+        y += line + UI.scale(14);
+
+        add(new Label("● Over opponents"), new Coord(margin, y));
+        y += UI.scale(22);
+        showCreatureHp = add(new CheckBox("Show creature HP bar"), new Coord(margin, y));
+        showCreatureHp.tooltip = Text.render("HP bar over each creature you are fighting: wiki hit points minus the red damage seen on it. \u2248 means it took more than the wiki lists.").tex();
         y += line + UI.scale(14);
 
         int cy = UI.scale(40);
@@ -110,6 +117,7 @@ public class CombatSettings extends Panel {
         showHealthBar.a = bool(NConfig.Key.combatShowHealthBar, true);
         showStaminaBar.a = bool(NConfig.Key.combatShowStaminaBar, true);
         includeHHP.a = bool(NConfig.Key.combatIncludeHHPText, false);
+        showCreatureHp.a = bool(NConfig.Key.combatShowCreatureHp, true);
 
         colOffbalance.color = NConfig.getColor(NConfig.Key.combatColorOffbalance, NCombatData.DEF_GREEN);
         colReeling.color = NConfig.getColor(NConfig.Key.combatColorReeling, NCombatData.DEF_YELLOW);
@@ -129,6 +137,7 @@ public class CombatSettings extends Panel {
         NConfig.set(NConfig.Key.combatShowHealthBar, showHealthBar.a);
         NConfig.set(NConfig.Key.combatShowStaminaBar, showStaminaBar.a);
         NConfig.set(NConfig.Key.combatIncludeHHPText, includeHHP.a);
+        NConfig.set(NConfig.Key.combatShowCreatureHp, showCreatureHp.a);
 
         NConfig.set(NConfig.Key.combatColorOffbalance, colOffbalance.color);
         NConfig.set(NConfig.Key.combatColorReeling, colReeling.color);

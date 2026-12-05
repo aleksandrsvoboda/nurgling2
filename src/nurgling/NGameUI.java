@@ -46,6 +46,8 @@ public class NGameUI extends GameUI
     public NEquipProxy nep;
     /** System notices from the server, so bots can react to text-only events. */
     public final NNoticeLog notices = new NNoticeLog();
+    /** Red damage seen on creatures, for the HP bar over fight opponents. */
+    public final nurgling.combat.CreatureDamage creatureDamage = new nurgling.combat.CreatureDamage();
     public NBeltProxy nbp;
     private SwimmingStatusBuff swimmingBuff = null;
     private TrackingStatusBuff trackingBuff = null;

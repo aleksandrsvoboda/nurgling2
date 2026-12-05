@@ -254,6 +254,7 @@ public class NConfig
         combatShowEstimatedAgility,
         combatShowHealthBar,
         combatShowStaminaBar,
+        combatShowCreatureHp,
         combatIncludeHHPText,
         combatColorOffbalance,
         combatColorReeling,
@@ -717,6 +718,7 @@ public class NConfig
         conf.put(Key.combatShowEstimatedAgility, true);
         conf.put(Key.combatShowHealthBar, true);
         conf.put(Key.combatShowStaminaBar, true);
+        conf.put(Key.combatShowCreatureHp, true);
         conf.put(Key.combatIncludeHHPText, false);
         conf.put(Key.combatColorOffbalance, nurgling.conf.NCombatData.DEF_GREEN);
         conf.put(Key.combatColorReeling, nurgling.conf.NCombatData.DEF_YELLOW);

@@ -221,7 +221,7 @@ public class NGob
      * Gob ticks run on pool threads that carry no session binding, so resolving through
      * NUtils.getGameUI() would silently target whichever session is currently rendered.
      */
-    private static NGameUI ownerGui(Gob gob)
+    public static NGameUI ownerGui(Gob gob)
     {
         if (gob == null || gob.glob == null || gob.glob.sess == null)
             return null;
