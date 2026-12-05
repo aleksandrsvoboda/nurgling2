@@ -96,6 +96,9 @@ public class NGob
     }
     public long grid_id;
     public Coord gcoord;
+    /** Until when to keep asking whether this gob is a localized resource with a remembered quality; 0 = done. */
+    private long localResUntil = -1;
+    private static final long LOCAL_RES_WAIT_MS = 10_000;
     private final Queue<DelayedOverlayTask> delayedOverlayTasks = new ConcurrentLinkedQueue<>();
 
     // The HarvestSpec (if any) covering this gob's resource, cached here since resolving it
@@ -227,6 +230,18 @@ public class NGob
             return null;
         SessionContext ctx = SessionManager.getInstance().findBySession(gob.glob.sess);
         return (ctx == null) ? null : ctx.getGameUI();
+    }
+
+    /** A localized resource's remembered quality goes back on it once its icon and grid are known. */
+    private void restoreLocalResQuality()
+    {
+        long now = System.currentTimeMillis();
+        if (localResUntil < 0)
+            localResUntil = now + LOCAL_RES_WAIT_MS;
+        NGameUI owner = ownerGui(parent);
+        boolean settled = owner != null && (owner.localRes == null || owner.localRes.restore(parent));
+        if (settled || now > localResUntil)
+            localResUntil = 0;
     }
 
     private static class DelayedOverlayTask
@@ -1195,6 +1210,8 @@ public class NGob
             }
             else
             {
+                if (localResUntil != 0)
+                    restoreLocalResQuality();
                 if (liftableStorage == null && name != null)
                     liftableStorage = name.equals("gfx/terobjs/barrel")
                             || nurgling.areas.NContext.contcaps.containsKey(name);

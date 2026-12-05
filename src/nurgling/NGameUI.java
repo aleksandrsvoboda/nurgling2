@@ -57,6 +57,8 @@ public class NGameUI extends GameUI
     public DrinkMeter drinkMeter;
     /** This world's timers; the same instance for every session on the world. */
     public nurgling.timers.TimerStore timerStore;
+    /** Localized resources: quality and timers from inspecting and collecting. */
+    public nurgling.localres.LocalRes localRes;
     /** This world's forage finds; the same instance for every session on the world. */
     public nurgling.forage.ForageStore forageStore;
     /** This world's leveling plans; shared with every other session on the world. */
@@ -301,6 +303,7 @@ public class NGameUI extends GameUI
         // Timers: the store is per world, the widgets per session
         timerStore = nurgling.sessions.SessionManager.getInstance().timerStore(genus);
         forageStore = nurgling.sessions.SessionManager.getInstance().forageStore(genus);
+        localRes = new nurgling.localres.LocalRes(this, nurgling.sessions.SessionManager.getInstance().localResStore(genus));
         levelPlans = nurgling.sessions.SessionManager.getInstance().levelPlans(genus);
         forageRecorder = new nurgling.forage.ForageRecorder(this);
         pileWatch = new monitoring.PileWatch(this);
@@ -1342,7 +1345,9 @@ public class NGameUI extends GameUI
         notices.add(text);
         if (glimmers != null)
             glimmers.onNotice(text);
-        if (text != null && text.contains("Quality")) {
+        if (localRes != null && localRes.onNotice(text, map.clickedGob != null ? map.clickedGob.gob : null)) {
+            map.clickedGob = null;
+        } else if (text != null && text.contains("Quality")) {
             if(map.clickedGob!=null)
             {
                 Matcher m = Pattern.compile("Quality: (\\d+)").matcher(text);

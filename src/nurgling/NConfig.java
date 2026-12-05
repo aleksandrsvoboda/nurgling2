@@ -210,6 +210,7 @@ public class NConfig
         disableEasterEggs,
         easterEggSeen,
         simpleInspect,
+        localResTracking,
         showSpeedometer,
         showPathLine,
         squadPathfind,
@@ -451,6 +452,7 @@ public class NConfig
         conf.put(Key.lpassistent, false);
         conf.put(Key.simplecrops, true);
         conf.put(Key.simpleInspect, false);
+        conf.put(Key.localResTracking, true);
         conf.put(Key.ndbenable, false);
         conf.put(Key.shareHearthSecret, true);
         /* Live position markers are on out of the box: everyone sharing a database has already
@@ -1269,6 +1271,11 @@ public class NConfig
      */
     public String getForageFindsPath() {
         return getProfileAwarePath("forage_finds.nurgling.json");
+    }
+
+    /** Localized resource qualities kept while no database is connected, and where node timers came from. */
+    public String getLocalResPath() {
+        return getProfileAwarePath("localres.nurgling.json");
     }
 
     /**

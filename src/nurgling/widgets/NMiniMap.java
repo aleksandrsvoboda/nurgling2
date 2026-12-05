@@ -2581,6 +2581,7 @@ NMiniMap extends MiniMap {
 
         java.util.Map<String, GiverState> questStates = MinimapQuestGiverRenderer.states(this);
         float markScale = scalef();
+        nurgling.localres.LocalResStore nodeQualities = nodeQualities();
 
         for(Coord c : dgext) {
             DisplayGrid dgrid = display[dgext.ri(c)];
@@ -2635,6 +2636,15 @@ NMiniMap extends MiniMap {
                         Text nameText = NStyle.cmeter.render(mark.m.nm);
                         Coord textPos = markPos.add(0, UI.scale(10));
                         g.aimage(nameText.tex(), textPos, 0.5, 0);
+                    }
+
+                    // A localized resource's quality sits above-right of its icon; its timer is drawn below.
+                    if(nodeQualities != null && nurgling.localres.LocalResCatalog.byIcon(sm.res.name) != null) {
+                        Double q = nodeQuality(nodeQualities, sm);
+                        if(q != null) {
+                            Tex lbl = LabeledMinimapMark.label("q" + Math.round(q)).tex();
+                            g.aimage(lbl, markPos.add(UI.scale(6), -UI.scale(6)), 0, 1);
+                        }
                     }
                 }
             }
@@ -2899,6 +2909,31 @@ NMiniMap extends MiniMap {
         }
     }
 
+    /** Each localized-resource marker's grid id and tile, looked up once; {0, retryAt} while unknown. */
+    private final java.util.Map<MapFile.SMarker, long[]> nodeSpots = new java.util.WeakHashMap<>();
+
+    /** The world's localized resource qualities, or null when none is known (nothing to draw). */
+    private nurgling.localres.LocalResStore nodeQualities() {
+        NGameUI gui = NUtils.getGameUI();
+        if(gui == null || gui.localRes == null || !nurgling.localres.LocalRes.enabled())
+            return null;
+        nurgling.localres.LocalResStore store = gui.localRes.store();
+        return store.isEmpty() ? null : store;
+    }
+
+    private Double nodeQuality(nurgling.localres.LocalResStore store, MapFile.SMarker sm) {
+        long now = System.currentTimeMillis();
+        long[] spot = nodeSpots.get(sm);
+        if(spot == null || (spot[0] == 0 && now >= spot[1])) {
+            nurgling.timers.TimerPlacement.Spot s = nurgling.timers.TimerPlacement.fromSegment(file, sm.seg, sm.tc);
+            spot = (s == null) ? new long[] {0, now + 5000} : new long[] {s.gridId, s.offset.x, s.offset.y};
+            nodeSpots.put(sm, spot);
+        }
+        if(spot[0] == 0)
+            return null;
+        return store.quality(spot[0], (int) spot[1], (int) spot[2]);
+    }
+
     /** Resource markers that take a timer: the localized resources' map icons. */
     public static boolean isTimerResource(MapFile.Marker m) {
         return (m instanceof MapFile.SMarker) && ((MapFile.SMarker) m).res.name.startsWith("gfx/terobjs/mm");
@@ -2992,7 +3027,12 @@ NMiniMap extends MiniMap {
             : L10n.get("timers.map.tip_in", nurgling.timers.TimerDurations.format(t.remaining(now)),
                 nurgling.timers.TimerDurations.formatClock(t.readyAt(), L10n.get("timers.tomorrow")));
         String who = nurgling.timers.TimerStore.isLocalCharacter(t.setBy) ? L10n.get("timers.by_you") : t.setBy;
-        return t.name + " \u2014 " + when + " \u00b7 " + who;
+        String tip = t.name + " \u2014 " + when + " \u00b7 " + who;
+        NGameUI gui = NUtils.getGameUI();
+        nurgling.localres.LocalResStore.Note note = (gui == null || gui.localRes == null) ? null : gui.localRes.note(t);
+        if(note != null && note.at >= t.startedAt)
+            tip += " \u00b7 " + nurgling.localres.LocalRes.describe(note);
+        return tip;
     }
 
     /** The big map's marker search, lowercased, or null when there is none. */

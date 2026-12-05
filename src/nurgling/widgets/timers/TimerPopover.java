@@ -94,6 +94,11 @@ public class TimerPopover extends Window {
             Label st = add(new Label(status), Coord.of(0, y));
             st.setcolor(existing.isReady(now) ? TimerIcons.READY : CookbookTheme.accent);
             y += st.sz.y + UI.scale(6);
+            nurgling.localres.LocalResStore.Note note = (gui.localRes == null) ? null : gui.localRes.note(existing);
+            if(note != null && note.at >= existing.startedAt) {
+                Label nl = add(new Label(nurgling.localres.LocalRes.describe(note)), Coord.of(0, y));
+                y += nl.sz.y + UI.scale(6);
+            }
         }
 
         if(kind != Timer.Kind.RESOURCE) {

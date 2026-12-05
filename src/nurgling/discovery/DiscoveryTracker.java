@@ -168,7 +168,7 @@ public final class DiscoveryTracker {
     }
 
     /** Whether the item is in the player's own inventory, hand, equipment or a stack held in one of those. */
-    private boolean owned(GItem item) {
+    public static boolean owned(GItem item) {
         GameUI gui = item.ui == null ? null : item.ui.gui;
         if (gui == null)
             return false;
