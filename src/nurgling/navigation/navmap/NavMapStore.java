@@ -34,6 +34,11 @@ public final class NavMapStore {
     /** Bumped for every plan and recording pass; chunks remember the epoch they were last read in. */
     volatile int epoch;
     private volatile boolean indexDirty;
+    /** For the periodic health line: recording passes applied and dropped (a teleport came in between). */
+    final java.util.concurrent.atomic.AtomicInteger passesApplied = new java.util.concurrent.atomic.AtomicInteger(),
+            passesDropped = new java.util.concurrent.atomic.AtomicInteger();
+    private int cellWrites, indexWrites;
+    private static final long HEALTH_EVERY_S = 300;
     /** Loaded-cells cap; only the offline check sets another. */
     private int maxLoaded = MAX_LOADED;
     private final Set<NavMapChunk> loaded = Collections.synchronizedSet(new LinkedHashSet<>());
@@ -110,6 +115,7 @@ public final class NavMapStore {
             return t;
         });
         saver.scheduleWithFixedDelay(this::save, SAVE_EVERY_S, SAVE_EVERY_S, TimeUnit.SECONDS);
+        saver.scheduleWithFixedDelay(this::logHealth, HEALTH_EVERY_S, HEALTH_EVERY_S, TimeUnit.SECONDS);
     }
 
     // ---- load / import ----
@@ -273,6 +279,7 @@ public final class NavMapStore {
             try {
                 files.writeCells(c.gridId, cells);
                 cellsWritten++;
+                cellWrites++;
             } catch (IOException e) {
                 c.cellsDirty = true;
                 System.err.println("[NavMap] could not save the cells of grid " + c.gridId + ": " + e);
@@ -284,6 +291,7 @@ public final class NavMapStore {
             try {
                 files.writeIndex(graph.getAllChunks());
                 indexWritten = true;
+                indexWrites++;
             } catch (IOException e) {
                 indexDirty = true;
                 System.err.println("[NavMap] could not save the index: " + e);
@@ -326,6 +334,31 @@ public final class NavMapStore {
         files.deleteAll();
         indexDirty = true;
         return n;
+    }
+
+    /**
+     * Every 5 minutes: the map's size, what is loaded, what was written, and the state of its doors, so a long run
+     * can be checked from the log alone.
+     */
+    private synchronized void logHealth() {
+        int chunks = 0, withCells = 0, linked = 0, spotted = 0, suspect = 0;
+        for (NavMapChunk c : graph.getAllChunks()) {
+            chunks++;
+            if (c.hasCells)
+                withCells++;
+            for (ChunkPortal p : c.portals) {
+                if (!p.usable() && p.connectsToGridId != -1)
+                    suspect++;
+                else if (p.connectsToGridId != -1)
+                    linked++;
+                else
+                    spotted++;
+            }
+        }
+        System.out.println("[NavMap] health " + genus + ": " + chunks + " chunks (" + withCells + " with something seen), "
+                + loaded.size() + " loaded; passes " + passesApplied.get() + " applied, " + passesDropped.get()
+                + " dropped after a teleport; written since start: " + cellWrites + " cell files, " + indexWrites
+                + " index; doors " + linked + " linked, " + spotted + " spotted, " + suspect + " not used (failing or missing)");
     }
 
     public int loadedCount() {

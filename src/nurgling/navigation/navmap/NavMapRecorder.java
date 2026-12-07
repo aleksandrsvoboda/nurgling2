@@ -50,6 +50,8 @@ final class NavMapRecorder {
     private long lastPass;
     private volatile boolean passRunning;
     private final Map<String, Integer> missStreak = new HashMap<>();
+    /** Grids already reported as seen from another layer this session: one warning each. */
+    private final Set<Long> layerWarned = new HashSet<>();
     private int epochSeq = Integer.MIN_VALUE;
     private long epochStart;
 
@@ -230,8 +232,11 @@ final class NavMapRecorder {
     // ---- applying ----
 
     private void apply(Pass p) {
-        if (p.map.mapresetseq != p.seq)
+        if (p.map.mapresetseq != p.seq) {
+            store.passesDropped.incrementAndGet();
             return;   // a teleport since the capture: what it saw belongs to the place the player left
+        }
+        store.passesApplied.incrementAndGet();
         store.epoch++;
         long hour = p.when - Math.floorMod(p.when, HOUR);
         boolean structural = false;
@@ -249,11 +254,15 @@ final class NavMapRecorder {
                         continue;   // where the player is isn't settled yet; next pass
                     c = store.createChunk(g.id, p.ctx.layer, p.ctx.instance);
                     structural = true;
+                    System.out.println("[NavMap] new chunk " + g.id + ": " + p.ctx.layer + ", instance " + p.ctx.instance);
                 } else if (c.instanceId == 0 && p.ctx != null) {
                     c.instanceId = p.ctx.instance;
                     structural = true;
                     store.indexChanged();
                 }
+                else if (p.ctx != null && !Objects.equals(c.layer, p.ctx.layer) && layerWarned.add(g.id))
+                    System.out.println("[NavMap] LAYER MISMATCH: grid " + g.id + " is on the map as " + c.layer
+                            + " but is in view from " + p.ctx.layer + " (kept as " + c.layer + ")");
                 c.worldTileOrigin = g.ul;
                 c.pinnedUntil = p.when + PIN_MS;
                 inPass.put(g.id, c);

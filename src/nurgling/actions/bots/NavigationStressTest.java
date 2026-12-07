@@ -9,6 +9,7 @@ import nurgling.actions.Results;
 import nurgling.areas.NArea;
 import nurgling.navigation.ChunkNavManager;
 import nurgling.navigation.ChunkPath;
+import nurgling.navigation.NavGraph;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -37,6 +38,7 @@ public class NavigationStressTest implements Action {
     private final List<TestResult> results = new ArrayList<>();
     private String outputFilePath;
     private long runStartTime;
+    private String mapName = "?";
     private int totalTests = 0;
     private int passed = 0;
     private int failed = 0;
@@ -67,6 +69,9 @@ public class NavigationStressTest implements Action {
         if (navManager == null || !navManager.isInitialized()) {
             return Results.ERROR("ChunkNavManager not initialized");
         }
+        mapName = navManager.isNewMap() ? "new" : "classic";
+        gui.msg("Navigation map: " + mapName + " (" + navManager.getGraph().getChunkCount() + " chunks)");
+        System.out.println("[NavTest] stress test on the " + mapName + " map, " + navManager.getGraph().getChunkCount() + " chunks");
 
         try {
             // Main test loop - runs until interrupted
@@ -90,7 +95,10 @@ public class NavigationStressTest implements Action {
                         status, result.durationMs);
                 if (!result.success && !result.skipped) {
                     msg += " - " + result.failureReason;
+                } else if (result.skipped) {
+                    msg += " - " + result.failureDetails.split(":")[0];
                 }
+                System.out.println("[NavTest] " + msg + (result.failureDetails != null ? " | " + result.failureDetails : ""));
                 gui.msg(msg);
 
                 // Save periodically
@@ -181,7 +189,7 @@ public class NavigationStressTest implements Action {
                 result.skipped = true;
                 result.success = false;
                 result.failureReason = "NO_PATH";
-                result.failureDetails = "No valid path exists to this area (different layer or unreachable)";
+                result.failureDetails = whyNoPath(navManager, targetArea);
                 result.endTime = System.currentTimeMillis();
                 result.durationMs = result.endTime - result.startTime;
                 skipped++;
@@ -334,11 +342,29 @@ public class NavigationStressTest implements Action {
         return String.format("%.1f%% (%d/%d)", passed * 100.0 / actualTests, passed, actualTests);
     }
 
+    /** Why the planner found no route: the start or the area was never recorded, or no recorded way connects them. */
+    private static String whyNoPath(ChunkNavManager nav, NArea area) {
+        NavGraph g = nav.getGraph();
+        long start = g.getPlayerChunkId();
+        if (start == -1 || g.getChunk(start) == null)
+            return "START_NOT_RECORDED: the player's grid is not on the map";
+        if (area.space == null || area.space.space == null || area.space.space.isEmpty())
+            return "AREA_HAS_NO_GRIDS";
+        int known = 0;
+        for (Long gid : area.space.space.keySet())
+            if (g.getChunk(gid) != null)
+                known++;
+        if (known == 0)
+            return "AREA_NOT_RECORDED: none of the area's " + area.space.space.size() + " grids is on the map";
+        return "NO_ROUTE: " + known + " of the area's " + area.space.space.size() + " grids are on the map, but no recorded way leads there";
+    }
+
     private void saveResults() {
         JSONObject main = new JSONObject();
 
         // Run info
         JSONObject runInfo = new JSONObject();
+        runInfo.put("map", mapName);
         runInfo.put("startTime", Instant.ofEpochMilli(runStartTime).toString());
         runInfo.put("endTime", Instant.now().toString());
         runInfo.put("totalTests", totalTests);

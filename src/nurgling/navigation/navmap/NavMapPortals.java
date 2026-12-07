@@ -182,18 +182,25 @@ final class NavMapPortals {
         }
 
         Context c;
+        String how;
         if (known != null && known.instanceId != 0) {
             c = new Context(seq, known.layer, known.instanceId);
+            how = "already on the map";
         } else if (exit != null) {
             String exitRes = exit.ngob.name;
             c = new Context(seq, layerFromExit(exitRes), instanceFromExit(toGrid, exitRes));
+            how = "from the exit " + shortName(exitRes);
         } else {
             if (now - epochStart < SETTLE_MS)
                 return;
             String layer = lookAround(gui);
             c = new Context(seq, layer, "outside".equals(layer) ? ChunkNavManager.SURFACE_INSTANCE : toGrid);
+            how = "from a look around";
         }
         ctx = c;
+        System.out.println("[NavMap] now in grid " + toGrid + ": " + c.layer + ", instance " + c.instance + " (" + how + ")"
+                + (teleportClick != null && teleportClick.name != null ? " after " + shortName(teleportClick.name)
+                        + (exit == null ? ", exit not found: not linked" : "") : ""));
         if (known != null && known.instanceId == 0) {
             known.instanceId = c.instance;
             store.graph.changed();
