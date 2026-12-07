@@ -290,7 +290,7 @@ public class Navigation extends Panel {
         Object recipeSearchObj = NConfig.get(NConfig.Key.recipeSearchAsItemSearch);
         tempSettings.recipeSearchAsItemSearch = (recipeSearchObj instanceof Boolean) && (Boolean) recipeSearchObj;
 
-        tempSettings.navMapNew = Boolean.TRUE.equals(NConfig.get(NConfig.Key.navMapNew));
+        tempSettings.navMapNew = !Boolean.FALSE.equals(NConfig.get(NConfig.Key.navMapNew));
         tempSettings.navMapShadow = Boolean.TRUE.equals(NConfig.get(NConfig.Key.navMapShadow));
         tempSettings.navMapPause = Boolean.TRUE.equals(NConfig.get(NConfig.Key.navMapPause));
 

@@ -482,7 +482,7 @@ public class NConfig
         conf.put(Key.exploredAreaEnable, false);
         conf.put(Key.chunkNavOverlay, false);
         // Navigation map: false = classic (chunknav/), true = new (chunknav3/). Shadow = also record the new one while classic is used.
-        conf.put(Key.navMapNew, false);
+        conf.put(Key.navMapNew, true);
         conf.put(Key.navMapShadow, false);
         conf.put(Key.navMapPause, false);
         conf.put(Key.minimapTogglesShown, true);

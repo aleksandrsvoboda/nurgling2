@@ -121,7 +121,7 @@ public class ChunkNavManager {
         MinimapChunkNavRenderer.clearCache();
 
         this.currentGenus = genus;
-        this.useNew = Boolean.TRUE.equals(NConfig.get(NConfig.Key.navMapNew));
+        this.useNew = !Boolean.FALSE.equals(NConfig.get(NConfig.Key.navMapNew));
         boolean shadow = !useNew && Boolean.TRUE.equals(NConfig.get(NConfig.Key.navMapShadow));
         if (!useNew) {
             // Classic: unchanged
