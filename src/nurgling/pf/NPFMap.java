@@ -34,6 +34,10 @@ public class NPFMap
     public int size;
     long currentTransport = -1;
     public boolean bad = false;
+    // build() the fast way (buildFast: the same cells, each ground tile looked up once). Set by PathFinder's fast mode.
+    public boolean fastBuild = false;
+    // What the last build() spent on objects and on the ground.
+    public long gobNs, tileNs;
 
     public CellsArray addGob(Gob gob) {
         CellsArray ca;
@@ -277,6 +281,11 @@ public class NPFMap
 
     public void build()
     {
+        if (fastBuild) {
+            buildFast();
+            return;
+        }
+        long t0 = System.nanoTime();
         if(NUtils.playerID()!=-1) {
             Following fl = NUtils.player().getattr(Following.class);
             if(fl!= null)
@@ -293,6 +302,8 @@ public class NPFMap
                     addGob(gob);
             }
         }
+        long t1 = System.nanoTime();
+        gobNs = t1 - t0;
         for (int i = 0; i < size; i += 1)
         {
             for (int j = 0; j < size; j += 1)
@@ -348,6 +359,130 @@ public class NPFMap
         }
         if (cliffBuffer >= 0 && !waterMode)
             blockCliffs();
+        tileNs = System.nanoTime() - t1;
+    }
+
+    // Ground classes, per tile and per tileset id, while buildFast runs.
+    private static final byte T_UNSEEN = 0, T_OPEN = 1, T_BLOCKS = 2, T_UNKNOWN = 3;
+
+    /**
+     * build() with the same result, faster: objects as build() puts them, then the ground. build() looks up four
+     * tiles for every free cell (each tile about sixteen times, with a string test each time, and a Loading thrown
+     * each time for a tile not loaded); here each tile is looked up once and each tileset's name tested once.
+     * Water mode keeps build()'s rule: blocked only once a corner resolved and none was water.
+     */
+    private void buildFast()
+    {
+        long t0 = System.nanoTime();
+        if(NUtils.playerID()!=-1) {
+            Following fl = NUtils.player().getattr(Following.class);
+            if(fl!= null)
+            {
+                currentTransport = fl.tgt;
+            }
+        }
+        Gob player = NUtils.player();
+        synchronized (NUtils.getGameUI().ui.sess.glob.oc)
+        {
+            for (Gob gob : NUtils.getGameUI().ui.sess.glob.oc)
+            {
+                if(gob.id!=currentTransport)
+                    addGobFast(gob, player);
+            }
+        }
+        long t1 = System.nanoTime();
+        gobNs = t1 - t0;
+
+        MCache map = NUtils.getGameUI().ui.sess.glob.map;
+        double hs = MCache.tilehsz.x, qs = MCache.tileqsz.x, ts = MCache.tilesz.x;
+        int tx0 = (int) Math.floor((begin.x * hs - qs) / ts), ty0 = (int) Math.floor((begin.y * hs - qs) / ts);
+        int tx1 = (int) Math.floor(((begin.x + size - 1) * hs + qs) / ts), ty1 = (int) Math.floor(((begin.y + size - 1) * hs + qs) / ts);
+        int tw = tx1 - tx0 + 1, th = ty1 - ty0 + 1;
+        byte[] tiles = new byte[tw * th];
+        byte[] byId = new byte[256];
+        for (int i = 0; i < size; i++)
+        {
+            Cell[] row = cells[i];
+            for (int j = 0; j < size; j++)
+            {
+                Cell cell = row[j];
+                if (cell.val != 0)
+                    continue;
+                double wx = cell.pos.x * hs, wy = cell.pos.y * hs;
+                int ax = (int) Math.floor((wx - qs) / ts) - tx0, bx = (int) Math.floor((wx + qs) / ts) - tx0;
+                int ay = (int) Math.floor((wy - qs) / ts) - ty0, by = (int) Math.floor((wy + qs) / ts) - ty0;
+                byte c1 = tileClass(map, tiles, tw, tx0, ty0, ax, ay, byId);
+                byte c2 = tileClass(map, tiles, tw, tx0, ty0, bx, ay, byId);
+                byte c3 = tileClass(map, tiles, tw, tx0, ty0, ax, by, byId);
+                byte c4 = tileClass(map, tiles, tw, tx0, ty0, bx, by, byId);
+                if (!waterMode) {
+                    if (c1 == T_BLOCKS || c2 == T_BLOCKS || c3 == T_BLOCKS || c4 == T_BLOCKS)
+                        cell.val = 2;
+                } else {
+                    // T_OPEN = a resolved water tile, T_BLOCKS = a resolved tile that isn't water
+                    boolean anyWater = c1 == T_OPEN || c2 == T_OPEN || c3 == T_OPEN || c4 == T_OPEN;
+                    boolean anyResolved = anyWater || c1 == T_BLOCKS || c2 == T_BLOCKS || c3 == T_BLOCKS || c4 == T_BLOCKS;
+                    if (anyResolved && !anyWater)
+                        cell.val = 2;
+                }
+            }
+        }
+        if (cliffBuffer >= 0 && !waterMode)
+            blockCliffs();
+        tileNs = System.nanoTime() - t1;
+    }
+
+    /** addGob for buildFast: the same cells marked, without the copy of the covered cells addGob returns (build drops it). */
+    private void addGobFast(Gob gob, Gob player)
+    {
+        CellsArray ca;
+        if (gob.ngob != null && gob.ngob.hitBox != null && (ca = getCa(gob)) != null && player != null && gob.id != player.id && gob.getattr(Following.class) == null) {
+            if (ca.end.x >= begin.x && ca.begin.x <= end.x &&
+                    ca.end.y >= begin.y && ca.begin.y <= end.y) {
+                for (int i = 0; i < ca.x_len; i++) {
+                    int ii = i + ca.begin.x - begin.x;
+                    if (!(ii > 0 && (ii + 1) < size))
+                        continue;
+                    short[] col = ca.cells[i];
+                    Cell[] row = cells[ii];
+                    for (int j = 0; j < ca.y_len; j++) {
+                        int jj = j + ca.begin.y - begin.y;
+                        if (jj > 0 && (jj + 1) < size && col[j] != 0) {
+                            Cell c = row[jj];
+                            if (c.val != 1)
+                                c.val = col[j];
+                            c.content.add(gob.id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** One ground tile's class for buildFast, looked up the first time it is asked for. */
+    private byte tileClass(MCache map, byte[] tiles, int tw, int tx0, int ty0, int x, int y, byte[] byId)
+    {
+        int k = x + y * tw;
+        byte c = tiles[k];
+        if (c != T_UNSEEN)
+            return c;
+        int id;
+        try {
+            id = map.gettile(tx0 + x, ty0 + y);
+        } catch (Loading l) {
+            return tiles[k] = T_UNKNOWN;
+        }
+        if (id >= 0 && id < byId.length && byId[id] != T_UNSEEN)
+            return tiles[k] = byId[id];
+        String name = map.tilesetname(id);
+        if (!waterMode)
+            c = (name != null && (name.startsWith("gfx/tiles/cave") || name.startsWith("gfx/tiles/rocks") || name.equals("gfx/tiles/deep") || name.equals("gfx/tiles/odeep") || name.startsWith("gfx/tiles/nil"))) ? T_BLOCKS : T_OPEN;
+        else
+            c = isValidWaterTileName(name) ? T_OPEN : T_BLOCKS;
+        // a tileset still loading has no name yet: decided for this tile only, asked again for the next
+        if (name != null && id >= 0 && id < byId.length)
+            byId[id] = c;
+        return tiles[k] = c;
     }
 
     /** Marks every free cell whose sampled tiles lie within cliffBuffer tiles of a cliff unpathable; an unloaded tile is unknown, not a cliff. */

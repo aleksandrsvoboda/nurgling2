@@ -29,6 +29,21 @@ public class PathFinder implements Action {
     Coord2d end;
     long target_id = -2;
     public boolean isDynamic = false;
+    // Which search construct() uses: null = the pfFast setting, true = FastSearch, false = the classic Graph. The bench sets it.
+    public Boolean fastSearch = null;
+    // Also run the other search and compare (null = the pfShadow setting). The bench sets it to verify.
+    public Boolean shadowSearch = null;
+    // Where the last construct() spent its time.
+    public final PfStats stats = new PfStats();
+    // Fast mode only: construct() just answers whether a path exists (a non-null, empty list), without searching or
+    // smoothing one - isAvailable(). Planning a walk never sets it.
+    public boolean reachOnly = false;
+    // Fast mode only: stop growing the grid once the start is walled in (FastSearch.enclosed). Off where a caller reads
+    // the last grid's end cells afterwards (getNearestHardPoints).
+    public boolean earlyStop = true;
+    private FastSearch lastFast = null;
+    // The last fast search had one fixed goal cell (the target's own cell, free): its closed pocket ends the growing too.
+    private boolean lastGoalFixed = false;
     Gob dummy;
     boolean dn = false;
     Mode mode = Mode.NEAREST;
@@ -646,6 +661,23 @@ public class PathFinder implements Action {
     }
 
     public LinkedList<Graph.Vertex> construct(boolean test) throws InterruptedException {
+        stats.reset();
+        stats.fast = (fastSearch != null) ? fastSearch : Boolean.TRUE.equals(NConfig.get(NConfig.Key.pfFast));
+        stats.shadow = (shadowSearch != null) ? shadowSearch : Boolean.TRUE.equals(NConfig.get(NConfig.Key.pfShadow));
+        long t0 = System.nanoTime();
+        LinkedList<Graph.Vertex> res = constructTimed(test);
+        stats.totalNs = System.nanoTime() - t0;
+        stats.found = res != null;
+        boolean differs = stats.different + stats.gridsDifferent + stats.smoothDifferent > 0;
+        if (stats.compared > 0 && (shadowSearch == null || differs))
+            System.out.println(String.format("[PF shadow] %s  search classic %.2f ms, fast %.2f ms  grid %dx%d  ends %d  mul %d  (session: %d compared, %d searches, %d grids, %d smoothings different)",
+                    differs ? "DIFFERENT" : "same", PfStats.ms(stats.classicNs), PfStats.ms(stats.fastNs), stats.side, stats.side,
+                    stats.ends, stats.muls, PfStats.shadowCompared.get(), PfStats.shadowDifferent.get(),
+                    PfStats.shadowGridsDifferent.get(), PfStats.shadowSmoothDifferent.get()));
+        return res;
+    }
+
+    private LinkedList<Graph.Vertex> constructTimed(boolean test) throws InterruptedException {
         LinkedList<Graph.Vertex> path = new LinkedList<>();
         plannedZones = (avoidZones != null && !ignoreZones) ? clearOf(avoidZones.get(), begin, true) : Collections.emptyList();
         // A target inside a zone can't be reached without entering it - nothing to plan.
@@ -660,7 +692,10 @@ public class PathFinder implements Action {
         while (path.isEmpty() && mul < 200) {
             if(pfmap!=null && pfmap.lastMul)
                 return null;
+            long tBuild = System.nanoTime();
+            stats.muls = mul;
             pfmap = new NPFMap(begin, end, mul);
+            stats.allocNs += System.nanoTime() - tBuild;
             pfmap.getBegin();
             pfmap.getEnd();
             if(pfmap.bad) {
@@ -677,11 +712,18 @@ public class PathFinder implements Action {
             pfmap.waterMode = waterMode;
             pfmap.gatesAlwaysClosed = gatesAlwaysClosed;
             pfmap.cliffBuffer = blockCliffBuffer;
+            pfmap.fastBuild = stats.fast;
             pfmap.build();
+            stats.gobNs += pfmap.gobNs;
+            stats.tileNs += pfmap.tileNs;
+            if (stats.shadow)
+                compareGrids(mul);
             blockAvoided();
             CellsArray dca = null;
             if (dummy != null)
                 dca = pfmap.addGob(dummy);
+            stats.buildNs += System.nanoTime() - tBuild;
+            long tPrep = System.nanoTime();
 
             start_pos = Utils.toPfGrid(begin).sub(pfmap.getBegin());
             end_pos = Utils.toPfGrid(end).sub(pfmap.getBegin());
@@ -702,93 +744,274 @@ public class PathFinder implements Action {
                 pfmap.setCellArray(dca);
             if(!test)
                 NPFMap.print(pfmap.getSize(), pfmap.getCells());
+            stats.prepNs += System.nanoTime() - tPrep;
+            stats.side = pfmap.getSize();
+            stats.ends = (pfmap.getCells()[end_pos.x][end_pos.y].val == 7) ? 1 : (end_poses != null ? end_poses.size() : 0);
 
+            // isAvailable in fast mode: whether a path exists is all it asks
+            if (stats.fast && reachOnly && !stats.shadow) {
+                long tReach = System.nanoTime();
+                boolean ok = goalReachable();
+                stats.searchNs += System.nanoTime() - tReach;
+                if (ok)
+                    return path;
+                if (stopGrowing())
+                    return null;
+                mul++;
+                continue;
+            }
 
-            Graph res = null;
-            if (pfmap.getCells()[end_pos.x][end_pos.y].val == 7) {
-                Thread th = new Thread(res = new Graph(pfmap, start_pos, end_pos));
-                th.start();
-                th.join();
-            } else {
-                switch (mode) {
-                    case NEAREST:
-                    {
-                        LinkedList<Graph> graphs = new LinkedList<>();
-                        for (Coord ep : end_poses) {
-                            graphs.add(new Graph(pfmap, start_pos, ep));
-                        }
-                        LinkedList<Thread> threads = new LinkedList<>();
-                        for (Graph graph : graphs) {
-                            Thread th;
-                            threads.add(th = new Thread(graph));
-                            th.start();
-                        }
-                        for (Thread t : threads) {
-                            t.join();
-                        }
-
-                        graphs.sort(new Comparator<Graph>() {
-                            @Override
-                            public int compare(Graph o1, Graph o2) {
-                                return (Integer.compare(o1.getPathLen(), o2.getPathLen()));
+            // The classic search (Graph), the fast one (FastSearch, same paths), or both compared (shadow).
+            long tSearch = System.nanoTime();
+            LinkedList<Graph.Vertex> classicPath = null;
+            int classicLen = Integer.MAX_VALUE;
+            if (!stats.fast || stats.shadow) {
+                Graph res = null;
+                if (pfmap.getCells()[end_pos.x][end_pos.y].val == 7) {
+                    Thread th = new Thread(res = new Graph(pfmap, start_pos, end_pos));
+                    th.start();
+                    th.join();
+                } else {
+                    switch (mode) {
+                        case NEAREST:
+                        {
+                            LinkedList<Graph> graphs = new LinkedList<>();
+                            for (Coord ep : end_poses) {
+                                graphs.add(new Graph(pfmap, start_pos, ep));
                             }
-                        });
-                        if (!graphs.isEmpty())
-                            res = graphs.get(0);
-                        break;
-                    }
-                    case Y_MAX:
-                    case Y_MIN:
-                    case X_MAX:
-                    case X_MIN:
-                    {
+                            LinkedList<Thread> threads = new LinkedList<>();
+                            for (Graph graph : graphs) {
+                                Thread th;
+                                threads.add(th = new Thread(graph));
+                                th.start();
+                            }
+                            for (Thread t : threads) {
+                                t.join();
+                            }
 
-                        Comparator comp = new Comparator<Coord>() {
-                            @Override
-                            public int compare(Coord o1, Coord o2) {
-                                Coord2d t01 = Utils.pfGridToWorld(pfmap.cells[o1.x][o1.y].pos);
-                                Coord2d t02 = Utils.pfGridToWorld(pfmap.cells[o2.x][o2.y].pos);
-                                switch (mode)
-                                {
-                                    case Y_MAX:
-                                        return Double.compare(t02.y, t01.y);
-                                    case Y_MIN:
-                                        return Double.compare(t01.y, t02.y);
-                                    case X_MAX:
-                                        return Double.compare(t02.x, t01.x);
-                                    case X_MIN:
-                                        return Double.compare(t01.x, t02.x);
+                            graphs.sort(new Comparator<Graph>() {
+                                @Override
+                                public int compare(Graph o1, Graph o2) {
+                                    return (Integer.compare(o1.getPathLen(), o2.getPathLen()));
                                 }
-                                return 0;
-                            }
-                        };
+                            });
+                            if (!graphs.isEmpty())
+                                res = graphs.get(0);
+                            break;
+                        }
+                        case Y_MAX:
+                        case Y_MIN:
+                        case X_MAX:
+                        case X_MIN:
+                        {
 
-                        end_poses.sort(comp);
-                        Thread th = new Thread(res = new Graph(pfmap, start_pos, end_poses.get(0)));
-                        th.start();
-                        th.join();
+                            Comparator comp = new Comparator<Coord>() {
+                                @Override
+                                public int compare(Coord o1, Coord o2) {
+                                    Coord2d t01 = Utils.pfGridToWorld(pfmap.cells[o1.x][o1.y].pos);
+                                    Coord2d t02 = Utils.pfGridToWorld(pfmap.cells[o2.x][o2.y].pos);
+                                    switch (mode)
+                                    {
+                                        case Y_MAX:
+                                            return Double.compare(t02.y, t01.y);
+                                        case Y_MIN:
+                                            return Double.compare(t01.y, t02.y);
+                                        case X_MAX:
+                                            return Double.compare(t02.x, t01.x);
+                                        case X_MIN:
+                                            return Double.compare(t01.x, t02.x);
+                                    }
+                                    return 0;
+                                }
+                            };
+
+                            end_poses.sort(comp);
+                            Thread th = new Thread(res = new Graph(pfmap, start_pos, end_poses.get(0)));
+                            th.start();
+                            th.join();
+                        }
                     }
                 }
+    //                for (Graph g: graphs)
+    //                {
+    //                    NPFMap.print(pfmap.getSize(), g.getVert());
+    //                }
+
+
+                if (res != null) {
+                    classicPath = res.path;
+                    classicLen = res.getPathLen();
+                }
+                stats.classicNs += System.nanoTime() - tSearch;
             }
-//                for (Graph g: graphs)
-//                {
-//                    NPFMap.print(pfmap.getSize(), g.getVert());
-//                }
+            FastSearch.Result fastRes = null;
+            if (stats.fast || stats.shadow) {
+                long tFast = System.nanoTime();
+                fastRes = fastSearch();
+                stats.fastNs += System.nanoTime() - tFast;
+            }
+            if (stats.shadow)
+                compareSearches(classicPath, classicLen, fastRes);
+            LinkedList<Graph.Vertex> found = stats.fast ? ((fastRes != null) ? fastRes.path : null) : classicPath;
+            stats.searchNs += System.nanoTime() - tSearch;
 
-
-            if (res != null) {
-                if (!isDynamic)
-                    path = getPath(pfmap, res.path);
-                else
-                    path = res.path;
+            if (found != null) {
+                long tSmooth = System.nanoTime();
+                if (!isDynamic) {
+                    LinkedList<Graph.Vertex> copy = stats.shadow ? new LinkedList<>(found) : null;
+                    path = stats.fast ? FastSmooth.getPath(pfmap, found) : getPath(pfmap, found);
+                    if (stats.shadow)
+                        compareSmoothing(path, stats.fast ? getPath(pfmap, copy) : FastSmooth.getPath(pfmap, copy));
+                } else
+                    path = found;
+                stats.smoothNs += System.nanoTime() - tSmooth;
 //                NPFMap.print(pfmap.getSize(), res.getVert());
                 if (!path.isEmpty()) {
                     return path;
                 }
             }
+            if (stats.fast && stopGrowing())
+                return null;
             mul++;
         }
         return null;
+    }
+
+    /** FastSearch over the map as the classic search would see it: the same goal (or goals) chosen the same way. */
+    private FastSearch.Result fastSearch() throws InterruptedException {
+        FastSearch fs = lastFast = new FastSearch(pfmap, start_pos);
+        FastSearch.Result r;
+        lastGoalFixed = pfmap.getCells()[end_pos.x][end_pos.y].val == 7;
+        if (lastGoalFixed) {
+            r = fs.single(end_pos);
+        } else if (mode == Mode.NEAREST) {
+            r = fs.nearest(end_poses);
+        } else {
+            sortAxis();
+            r = fs.single(end_poses.get(0));
+        }
+        stats.explored += fs.explored;
+        stats.searches += fs.searches;
+        return r;
+    }
+
+    /** Whether fastSearch() would find a path, without searching: the goal it would search for is reachable. */
+    private boolean goalReachable() throws InterruptedException {
+        FastSearch fs = lastFast = new FastSearch(pfmap, start_pos);
+        boolean ok;
+        lastGoalFixed = pfmap.getCells()[end_pos.x][end_pos.y].val == 7;
+        if (lastGoalFixed) {
+            ok = fs.anyReachable(Collections.singletonList(end_pos));
+        } else if (mode == Mode.NEAREST) {
+            ok = fs.anyReachable(end_poses);
+        } else {
+            sortAxis();
+            ok = fs.anyReachable(Collections.singletonList(end_poses.get(0)));
+        }
+        stats.explored += fs.explored;
+        stats.searches += fs.searches;
+        return ok;
+    }
+
+    /**
+     * After a grid found no path: whether a bigger one can't either, because the start is walled in away from the
+     * grid's edge, or the one goal cell is. Not with a cart or a horse, whose clearance grows from the grid's border
+     * ring too.
+     */
+    private boolean stopGrowing() {
+        if (!earlyStop || cartTow != null || horseRide != null || lastFast == null)
+            return false;
+        if (!(lastGoalFixed && lastFast.goalEnclosed()) && !lastFast.enclosed())
+            return false;
+        stats.earlyStop = true;
+        return true;
+    }
+
+    /** Shadow mode: builds this grid again the other way (fast or classic build) and counts the cells that differ. */
+    private void compareGrids(int mul) {
+        NPFMap other = new NPFMap(begin, end, mul);
+        other.waterMode = waterMode;
+        other.gatesAlwaysClosed = gatesAlwaysClosed;
+        other.cliffBuffer = blockCliffBuffer;
+        other.fastBuild = !pfmap.fastBuild;
+        other.build();
+        stats.gridsCompared++;
+        int diff = 0;
+        String first = null;
+        if (other.getSize() != pfmap.getSize() || !other.getBegin().equals(pfmap.getBegin())) {
+            diff = -1;
+            first = "grid " + other.getSize() + " at " + other.getBegin() + " vs " + pfmap.getSize() + " at " + pfmap.getBegin();
+        } else {
+            NPFMap.Cell[][] a = pfmap.getCells(), b = other.getCells();
+            for (int i = 0; i < a.length; i++)
+                for (int j = 0; j < a.length; j++)
+                    if (a[i][j].val != b[i][j].val || !a[i][j].content.equals(b[i][j].content)) {
+                        if (diff++ == 0)
+                            first = "cell " + i + "," + j + ": " + a[i][j].val + " " + a[i][j].content + " vs " + b[i][j].val + " " + b[i][j].content;
+                    }
+        }
+        if (diff != 0) {
+            stats.gridsDifferent++;
+            PfStats.shadowGridsDifferent.incrementAndGet();
+            System.out.println("[PF shadow] grid DIFFERENT (" + (pfmap.fastBuild ? "fast" : "classic") + " build vs the other): "
+                    + (diff < 0 ? "" : diff + " cells, first ") + first);
+        }
+    }
+
+    /** The classic search's order of the end cells for the axis modes (a stable sort: sorting again changes nothing). */
+    private void sortAxis() {
+        end_poses.sort((Coord o1, Coord o2) -> {
+                Coord2d t01 = Utils.pfGridToWorld(pfmap.cells[o1.x][o1.y].pos);
+                Coord2d t02 = Utils.pfGridToWorld(pfmap.cells[o2.x][o2.y].pos);
+                switch (mode) {
+                    case Y_MAX:
+                        return Double.compare(t02.y, t01.y);
+                    case Y_MIN:
+                        return Double.compare(t01.y, t02.y);
+                    case X_MAX:
+                        return Double.compare(t02.x, t01.x);
+                    case X_MIN:
+                        return Double.compare(t01.x, t02.x);
+                }
+                return 0;
+            });
+    }
+
+    /** Shadow mode: whether both smoothers kept the same corners. */
+    private void compareSmoothing(List<Graph.Vertex> used, List<Graph.Vertex> other) {
+        stats.smoothCompared++;
+        boolean same = used.size() == other.size();
+        for (int k = 0; same && k < used.size(); k++)
+            same = used.get(k) == other.get(k);
+        if (!same) {
+            stats.smoothDifferent++;
+            PfStats.shadowSmoothDifferent.incrementAndGet();
+            System.out.println("[PF shadow] smoothing DIFFERENT from " + fmt(begin) + " to " + fmt(end)
+                    + "\n  used:  " + cellsOf(used) + "\n  other: " + cellsOf(other));
+        }
+    }
+
+    /** Shadow mode: whether both searches chose the same path; a difference is logged with both paths. */
+    private void compareSearches(LinkedList<Graph.Vertex> classic, int classicLen, FastSearch.Result fast) {
+        LinkedList<Graph.Vertex> fp = (fast != null) ? fast.path : null;
+        int fl = (fast != null) ? fast.len : Integer.MAX_VALUE;
+        boolean same = cellsOf(classic).equals(cellsOf(fp)) && (cellsOf(classic).isEmpty() || classicLen == fl);
+        stats.compared++;
+        PfStats.shadowCompared.incrementAndGet();
+        if (!same) {
+            stats.different++;
+            PfStats.shadowDifferent.incrementAndGet();
+            System.out.println("[PF shadow] DIFFERENT path from " + fmt(begin) + " to " + fmt(end) + " mode " + mode
+                    + "\n  classic len " + classicLen + ": " + cellsOf(classic) + "\n  fast    len " + fl + ": " + cellsOf(fp));
+        }
+    }
+
+    private static List<Coord> cellsOf(List<Graph.Vertex> path) {
+        List<Coord> ret = new ArrayList<>();
+        if (path != null)
+            for (Graph.Vertex v : path)
+                ret.add(Coord.of(v.i, v.j));
+        return ret;
     }
 
     private boolean fixStartEnd(boolean test) {
@@ -969,6 +1192,7 @@ public class PathFinder implements Action {
     public static ArrayList<Coord2d> getNearestHardPoints(Gob target) throws InterruptedException  {
         PathFinder pf = new PathFinder(target);
         pf.isHardMode = true;
+        pf.earlyStop = false;
         pf.construct(true);
         ArrayList<Coord2d> res = new ArrayList<>();
         for(Coord ep : pf.end_poses)
@@ -991,6 +1215,7 @@ public class PathFinder implements Action {
         if(NUtils.player() == null || target == null)
             return false;
         PathFinder pf = new PathFinder(target);
+        pf.reachOnly = true;
         LinkedList<Graph.Vertex> res = pf.construct(true);
         return res != null || pf.dn;
     }
@@ -1022,6 +1247,7 @@ public class PathFinder implements Action {
         if(NUtils.player() == null)
             return false;
         PathFinder pf = new PathFinder(target);
+        pf.reachOnly = true;
         LinkedList<Graph.Vertex> res = pf.construct(true);
         return res != null || pf.dn;
     }
@@ -1030,6 +1256,7 @@ public class PathFinder implements Action {
         if(NUtils.player() == null || target == null)
             return false;
         PathFinder pf = new PathFinder(target);
+        pf.reachOnly = true;
         pf.isHardMode = true;
         return pf.construct(true) != null;
     }
@@ -1038,6 +1265,7 @@ public class PathFinder implements Action {
         if(NUtils.player() == null)
             return false;
         PathFinder pf = new PathFinder(begin, target);
+        pf.reachOnly = true;
         pf.gatesAlwaysClosed = gatesAlwaysClosed;
         LinkedList<Graph.Vertex> res = pf.construct(true);
         return res != null || pf.dn;
@@ -1047,6 +1275,7 @@ public class PathFinder implements Action {
         if(NUtils.player() == null)
             return false;
         PathFinder pf = new PathFinder(begin, target);
+        pf.reachOnly = true;
         pf.gatesAlwaysClosed = gatesAlwaysClosed;
         LinkedList<Graph.Vertex> res = pf.construct(true);
         return res != null || pf.dn;
@@ -1197,7 +1426,7 @@ public class PathFinder implements Action {
         return res;
     }
 
-    boolean getDNStatus() {
+    public boolean getDNStatus() {
         return dn;
     }
 
