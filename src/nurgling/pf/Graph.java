@@ -332,7 +332,7 @@ public class Graph implements Runnable
         return path;
     }
 
-    public class Vertex extends NPFMap.Cell
+    public static class Vertex extends NPFMap.Cell
     {
         double dist;
         int len = -1;

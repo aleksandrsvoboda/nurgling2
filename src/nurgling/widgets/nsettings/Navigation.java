@@ -38,6 +38,10 @@ public class Navigation extends Panel {
         boolean navMapNew;
         boolean navMapShadow;
         boolean navMapPause;
+
+        // Pathfinder search
+        boolean pfFast;
+        boolean pfShadow;
     }
 
     private final NavigationSettings tempSettings = new NavigationSettings();
@@ -68,6 +72,8 @@ public class Navigation extends Panel {
     private CheckBox navMapNew;
     private CheckBox navMapShadow;
     private CheckBox navMapPause;
+    private CheckBox pfFast;
+    private CheckBox pfShadow;
     
     private Scrollport scrollport;
     private Widget content;
@@ -248,6 +254,25 @@ public class Navigation extends Panel {
         }, new Coord(colSub, prev.pos("bl").y + UI.scale(5)));
         navMapPause.settip(L10n.get("nav.navmap_pause_tip"));
 
+        // Pathfinder search: classic or fast (same paths), and a comparison of the two in the log
+        prev = content.add(new Label("● " + L10n.get("nav.section.pathfinder")), new Coord(colBase, prev.pos("bl").y + UI.scale(15)));
+
+        prev = pfFast = content.add(new CheckBox(L10n.get("nav.pf_fast")) {
+            public void set(boolean val) {
+                tempSettings.pfFast = val;
+                a = val;
+            }
+        }, new Coord(colBase, prev.pos("bl").y + UI.scale(5)));
+        pfFast.settip(L10n.get("nav.pf_fast_tip"));
+
+        prev = pfShadow = content.add(new CheckBox(L10n.get("nav.pf_shadow")) {
+            public void set(boolean val) {
+                tempSettings.pfShadow = val;
+                a = val;
+            }
+        }, new Coord(colSub, prev.pos("bl").y + UI.scale(5)));
+        pfShadow.settip(L10n.get("nav.pf_shadow_tip"));
+
         // Tools section
         prev = content.add(new Label("● Tools"), new Coord(colBase, prev.pos("bl").y + UI.scale(15)));
 
@@ -293,6 +318,8 @@ public class Navigation extends Panel {
         tempSettings.navMapNew = !Boolean.FALSE.equals(NConfig.get(NConfig.Key.navMapNew));
         tempSettings.navMapShadow = Boolean.TRUE.equals(NConfig.get(NConfig.Key.navMapShadow));
         tempSettings.navMapPause = Boolean.TRUE.equals(NConfig.get(NConfig.Key.navMapPause));
+        tempSettings.pfFast = Boolean.TRUE.equals(NConfig.get(NConfig.Key.pfFast));
+        tempSettings.pfShadow = Boolean.TRUE.equals(NConfig.get(NConfig.Key.pfShadow));
 
         // Load path line settings
         Object pathLineWidthObj = NConfig.get(NConfig.Key.pathLineWidth);
@@ -323,6 +350,8 @@ public class Navigation extends Panel {
         navMapNew.a = tempSettings.navMapNew;
         navMapShadow.a = tempSettings.navMapShadow;
         navMapPause.a = tempSettings.navMapPause;
+        pfFast.a = tempSettings.pfFast;
+        pfShadow.a = tempSettings.pfShadow;
     }
 
     private void openChunkNavVisualizer() {
@@ -362,6 +391,8 @@ public class Navigation extends Panel {
         NConfig.set(NConfig.Key.navMapNew, tempSettings.navMapNew);
         NConfig.set(NConfig.Key.navMapShadow, tempSettings.navMapShadow);
         NConfig.set(NConfig.Key.navMapPause, tempSettings.navMapPause);
+        NConfig.set(NConfig.Key.pfFast, tempSettings.pfFast);
+        NConfig.set(NConfig.Key.pfShadow, tempSettings.pfShadow);
 
         // Save path line settings
         tempSettings.pathLineColor = pathLineColorWidget.color;
