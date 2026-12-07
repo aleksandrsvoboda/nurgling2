@@ -132,7 +132,7 @@ public class NConfig
         riverexplorerprop,
         questNotified, lpassistent, fishingsettings, boatfishingsettings,
         serverNode, serverUser, serverPass, postgresMaxConnections, ndbenable, shareHearthSecret, autoHearthSecret, sharePosition, showPeerPositions, todoNotify, dbGrantRole, dbStatsOverlay, mapShareMarkers, harvestautorefill, cleanupQContainers, autoEquipTravellersSacks, qualityGrindSeedingPatter, postgres, sqlite, dbFilePath, simplecrops,
-        temsmarktime, exploredAreaEnable, chunkNavOverlay, minimapTogglesShown, player_box, player_fov, temsmarkdist, tempmark, tempmarkIgnoreDist, gridbox, gridWallColor, gridDiagonals, gridDiagonalColor, useGlobalPf, allowCarts, useHFinGlobalPF, boxFillColor, boxEdgeColor, boxLineWidth, ropeAfterFeeding, ropeAfterTaiming, eatingConf, deersprop,dropConf, printpfmap, fonts,
+        temsmarktime, exploredAreaEnable, chunkNavOverlay, navMapNew, navMapShadow, navMapPause, minimapTogglesShown, player_box, player_fov, temsmarkdist, tempmark, tempmarkIgnoreDist, gridbox, gridWallColor, gridDiagonals, gridDiagonalColor, useGlobalPf, allowCarts, useHFinGlobalPF, boxFillColor, boxEdgeColor, boxLineWidth, ropeAfterFeeding, ropeAfterTaiming, eatingConf, deersprop,dropConf, printpfmap, fonts,
         areaRankPresets,  // Map of areaId -> Map of animalType -> presetName
         shortCupboards,
         shortPalisades,
@@ -481,6 +481,10 @@ public class NConfig
         conf.put(Key.serverUser, "");
         conf.put(Key.exploredAreaEnable, false);
         conf.put(Key.chunkNavOverlay, false);
+        // Navigation map: false = classic (chunknav/), true = new (chunknav3/). Shadow = also record the new one while classic is used.
+        conf.put(Key.navMapNew, true);
+        conf.put(Key.navMapShadow, false);
+        conf.put(Key.navMapPause, false);
         conf.put(Key.minimapTogglesShown, true);
         conf.put(Key.player_box, false);
         conf.put(Key.player_fov, false);

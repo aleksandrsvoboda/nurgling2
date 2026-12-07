@@ -17,10 +17,10 @@ import static nurgling.navigation.ChunkNavConfig.*;
  * Plans global paths from player position to target areas.
  */
 public class ChunkNavPlanner {
-    private final ChunkNavGraph graph;
+    private final NavGraph graph;
     private final UnifiedTilePathfinder unifiedPathfinder;
 
-    public ChunkNavPlanner(ChunkNavGraph graph) {
+    public ChunkNavPlanner(NavGraph graph) {
         this.graph = graph;
         this.unifiedPathfinder = new UnifiedTilePathfinder(graph);
     }
@@ -175,7 +175,7 @@ public class ChunkNavPlanner {
         Coord playerLocal = playerLoc.localCoord;
 
         // Check if target grid is in our graph
-        ChunkNavData chunk = graph.getChunk(gridId);
+        NavChunk chunk = graph.getChunk(gridId);
         if (chunk == null) {
             return null;
         }
@@ -218,7 +218,7 @@ public class ChunkNavPlanner {
                     if (localCoord.x >= 0 && localCoord.x < CHUNK_SIZE &&
                         localCoord.y >= 0 && localCoord.y < CHUNK_SIZE) {
                         // Check if walkable
-                        ChunkNavData chunk = graph.getChunk(grid.id);
+                        NavChunk chunk = graph.getChunk(grid.id);
                         if (chunk != null) {
                             Coord walkable = findWalkableTileNear(chunk, localCoord);
                             if (walkable != null) {
@@ -231,15 +231,15 @@ public class ChunkNavPlanner {
             }
             
             // Search recorded chunks by worldTileOrigin
-            for (ChunkNavData chunk : graph.getAllChunks()) {
-                if (chunk.worldTileOrigin == null) continue;
+            for (NavChunk chunk : graph.getAllChunks()) {
+                if (chunk.worldTileOrigin() == null) continue;
 
-                Coord localCoord = targetTile.sub(chunk.worldTileOrigin);
+                Coord localCoord = targetTile.sub(chunk.worldTileOrigin());
                 if (localCoord.x >= 0 && localCoord.x < CHUNK_SIZE &&
                     localCoord.y >= 0 && localCoord.y < CHUNK_SIZE) {
                     Coord walkable = findWalkableTileNear(chunk, localCoord);
                     if (walkable != null) {
-                        return new TargetLocation(chunk.gridId, walkable);
+                        return new TargetLocation(chunk.gridId(), walkable);
                     }
                 }
             }
@@ -252,9 +252,9 @@ public class ChunkNavPlanner {
     /**
      * Check if a specific cell is walkable.
      */
-    private boolean isCellWalkable(ChunkNavData chunk, int cellX, int cellY) {
+    private boolean isCellWalkable(NavChunk chunk, int cellX, int cellY) {
         if (cellX >= 0 && cellX < CELLS_PER_EDGE && cellY >= 0 && cellY < CELLS_PER_EDGE) {
-            return chunk.walkability[cellX][cellY] == 0;
+            return chunk.cells()[cellX][cellY] == 0;
         }
         return false;
     }
@@ -264,7 +264,7 @@ public class ChunkNavPlanner {
      * Searches in cell grid (half-tile resolution, ~5.5 world units per step)
      * with max radius of 4 cells from the target.
      */
-    private Coord findWalkableTileNear(ChunkNavData chunk, Coord target) {
+    private Coord findWalkableTileNear(NavChunk chunk, Coord target) {
         // Convert target tile to cell coordinates (center of the tile)
         int targetCellX = target.x * CELLS_PER_TILE;
         int targetCellY = target.y * CELLS_PER_TILE;

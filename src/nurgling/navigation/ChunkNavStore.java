@@ -47,6 +47,19 @@ final class ChunkNavStore {
         return store;
     }
 
+    /**
+     * The world's classic graph for reading only (the new map's one-time import): the live one if a session holds it,
+     * otherwise read from disk with the same load-time repairs, without registering a store.
+     */
+    static synchronized ChunkNavGraph graphForReading(String genus) {
+        ChunkNavStore store = stores.get(genus);
+        if (store != null)
+            return store.graph;
+        store = new ChunkNavStore(genus);
+        store.load();
+        return store.graph;
+    }
+
     /** A session is done with the store; the last one saves what is left and drops the graph. */
     static synchronized void release(ChunkNavStore store) {
         if (--store.refs > 0)

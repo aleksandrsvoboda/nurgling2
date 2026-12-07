@@ -33,6 +33,11 @@ public class Navigation extends Panel {
         Color storageTrailColor = new Color(126, 232, 143);
         int storageTrailMax = 3;
         boolean recipeSearchAsItemSearch;
+
+        // Navigation map
+        boolean navMapNew;
+        boolean navMapShadow;
+        boolean navMapPause;
     }
 
     private final NavigationSettings tempSettings = new NavigationSettings();
@@ -60,6 +65,9 @@ public class Navigation extends Panel {
     private Label storageTrailMaxLabel;
     private HSlider storageTrailMaxSlider;
     private CheckBox recipeSearchAsItemSearch;
+    private CheckBox navMapNew;
+    private CheckBox navMapShadow;
+    private CheckBox navMapPause;
     
     private Scrollport scrollport;
     private Widget content;
@@ -213,8 +221,35 @@ public class Navigation extends Panel {
             }
         }, new Coord(colBase, prev.pos("bl").y + UI.scale(10)));
 
+        // Navigation map: classic or new (side by side; the classic map is never touched by the new one)
+        prev = content.add(new Label("● " + L10n.get("nav.section.navmap")), new Coord(colBase, prev.pos("bl").y + UI.scale(15)));
+
+        prev = navMapNew = content.add(new CheckBox(L10n.get("nav.navmap_new")) {
+            public void set(boolean val) {
+                tempSettings.navMapNew = val;
+                a = val;
+            }
+        }, new Coord(colBase, prev.pos("bl").y + UI.scale(5)));
+        navMapNew.settip(L10n.get("nav.navmap_new_tip"));
+
+        prev = navMapShadow = content.add(new CheckBox(L10n.get("nav.navmap_shadow")) {
+            public void set(boolean val) {
+                tempSettings.navMapShadow = val;
+                a = val;
+            }
+        }, new Coord(colSub, prev.pos("bl").y + UI.scale(5)));
+        navMapShadow.settip(L10n.get("nav.navmap_shadow_tip"));
+
+        prev = navMapPause = content.add(new CheckBox(L10n.get("nav.navmap_pause")) {
+            public void set(boolean val) {
+                tempSettings.navMapPause = val;
+                a = val;
+            }
+        }, new Coord(colSub, prev.pos("bl").y + UI.scale(5)));
+        navMapPause.settip(L10n.get("nav.navmap_pause_tip"));
+
         // Tools section
-        prev = content.add(new Label("● Tools"), prev.pos("bl").adds(0, 15));
+        prev = content.add(new Label("● Tools"), new Coord(colBase, prev.pos("bl").y + UI.scale(15)));
 
         prev = content.add(new Button(UI.scale(150), L10n.get("chunknav.open")) {
             @Override
@@ -255,6 +290,10 @@ public class Navigation extends Panel {
         Object recipeSearchObj = NConfig.get(NConfig.Key.recipeSearchAsItemSearch);
         tempSettings.recipeSearchAsItemSearch = (recipeSearchObj instanceof Boolean) && (Boolean) recipeSearchObj;
 
+        tempSettings.navMapNew = !Boolean.FALSE.equals(NConfig.get(NConfig.Key.navMapNew));
+        tempSettings.navMapShadow = Boolean.TRUE.equals(NConfig.get(NConfig.Key.navMapShadow));
+        tempSettings.navMapPause = Boolean.TRUE.equals(NConfig.get(NConfig.Key.navMapPause));
+
         // Load path line settings
         Object pathLineWidthObj = NConfig.get(NConfig.Key.pathLineWidth);
         tempSettings.pathLineWidth = (pathLineWidthObj instanceof Number) ? ((Number) pathLineWidthObj).intValue() : 4;
@@ -281,6 +320,9 @@ public class Navigation extends Panel {
         pathLineWidthSlider.val = tempSettings.pathLineWidth;
         pathLineWidthLabel.settext(L10n.get("nav.path_line_thickness") + " " + tempSettings.pathLineWidth);
         showSpeedometer.a = tempSettings.showSpeedometer;
+        navMapNew.a = tempSettings.navMapNew;
+        navMapShadow.a = tempSettings.navMapShadow;
+        navMapPause.a = tempSettings.navMapPause;
     }
 
     private void openChunkNavVisualizer() {
@@ -317,6 +359,9 @@ public class Navigation extends Panel {
         NConfig.set(NConfig.Key.storageTrailMax, tempSettings.storageTrailMax);
         NConfig.setColor(NConfig.Key.storageTrailColor, storageTrailColorWidget.color);
         NConfig.set(NConfig.Key.recipeSearchAsItemSearch, tempSettings.recipeSearchAsItemSearch);
+        NConfig.set(NConfig.Key.navMapNew, tempSettings.navMapNew);
+        NConfig.set(NConfig.Key.navMapShadow, tempSettings.navMapShadow);
+        NConfig.set(NConfig.Key.navMapPause, tempSettings.navMapPause);
 
         // Save path line settings
         tempSettings.pathLineColor = pathLineColorWidget.color;

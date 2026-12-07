@@ -14,6 +14,10 @@ public class ChunkPortal {
     public long connectsToGridId;  // Grid ID on the other side (if known, -1 otherwise)
     public Coord exitLocalCoord;   // Where you appear in the destination chunk (recorded on traversal)
     public long lastTraversed;     // When we last went through (timestamp)
+    // New map only; the classic map never sets these, so for it usable() is just "linked".
+    public int failures;           // traversals that failed in a row
+    public boolean missing;        // its spot was in plain view and the gob was not there
+    public static final int MAX_FAILURES = 3;
 
     public enum PortalType {
         DOOR,           // Regular doors (stonemansion-door, etc.)
@@ -38,6 +42,11 @@ public class ChunkPortal {
                 return DOOR;
             }
         }
+    }
+
+    /** Linked, and not given up on: the only portals the planner uses. */
+    public boolean usable() {
+        return connectsToGridId != -1 && failures < MAX_FAILURES && !missing;
     }
 
     public ChunkPortal() {

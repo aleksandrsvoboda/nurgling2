@@ -13,7 +13,7 @@ import java.util.*;
  * plans there without a distance estimate.
  */
 public final class ChunkLayout {
-    final ChunkNavData[] chunks;
+    final NavChunk[] chunks;
     final int[] comp;
     final int[] gx;
     final int[] gy;
@@ -21,12 +21,12 @@ public final class ChunkLayout {
     final int componentCount;
     private final Map<Long, Integer> index;
 
-    ChunkLayout(ChunkNavGraph graph) {
-        Collection<ChunkNavData> all = graph.getAllChunks();
-        chunks = all.toArray(new ChunkNavData[0]);
+    public ChunkLayout(NavGraph graph) {
+        Collection<? extends NavChunk> all = graph.getAllChunks();
+        chunks = all.toArray(new NavChunk[0]);
         index = new HashMap<>(chunks.length * 2);
         for (int i = 0; i < chunks.length; i++)
-            index.put(chunks[i].gridId, i);
+            index.put(chunks[i].gridId(), i);
         comp = new int[chunks.length];
         gx = new int[chunks.length];
         gy = new int[chunks.length];
@@ -36,11 +36,11 @@ public final class ChunkLayout {
         List<List<int[]>> links = new ArrayList<>(chunks.length);
         for (int i = 0; i < chunks.length; i++) links.add(new ArrayList<>(4));
         for (int i = 0; i < chunks.length; i++) {
-            ChunkNavData c = chunks[i];
-            link(links, i, c.neighborEast, 1, 0);
-            link(links, i, c.neighborWest, -1, 0);
-            link(links, i, c.neighborSouth, 0, 1);
-            link(links, i, c.neighborNorth, 0, -1);
+            NavChunk c = chunks[i];
+            link(links, i, c.neighborEast(), 1, 0);
+            link(links, i, c.neighborWest(), -1, 0);
+            link(links, i, c.neighborSouth(), 0, 1);
+            link(links, i, c.neighborNorth(), 0, -1);
         }
 
         List<Boolean> geo = new ArrayList<>();
@@ -86,10 +86,10 @@ public final class ChunkLayout {
     }
 
     /** The same rule as UnifiedTilePathfinder's edge crossing. */
-    public static boolean walkable(ChunkNavData a, ChunkNavData b) {
-        if (!Objects.equals(a.layer, b.layer)) return false;
-        if (a.instanceId == 0 || b.instanceId == 0) return false;
-        return a.instanceId == b.instanceId;
+    public static boolean walkable(NavChunk a, NavChunk b) {
+        if (!Objects.equals(a.layer(), b.layer())) return false;
+        if (a.instanceId() == 0 || b.instanceId() == 0) return false;
+        return a.instanceId() == b.instanceId();
     }
 
     int indexOf(long gridId) {

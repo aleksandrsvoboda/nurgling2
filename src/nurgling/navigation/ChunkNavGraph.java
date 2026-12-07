@@ -15,7 +15,7 @@ import static nurgling.navigation.ChunkNavData.Direction;
 /**
  * The main navigation graph structure containing all known chunks.
  */
-public class ChunkNavGraph {
+public class ChunkNavGraph implements NavGraph {
     // All known chunks indexed by grid ID
     private final Map<Long, ChunkNavData> chunks = new ConcurrentHashMap<>();
     /** Held while a grid is recorded into the graph; sessions sharing it record one grid at a time. */

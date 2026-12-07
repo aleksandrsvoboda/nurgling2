@@ -3,8 +3,8 @@ package nurgling.overlays.map;
 import haven.*;
 import nurgling.NConfig;
 import nurgling.NMapView;
-import nurgling.navigation.ChunkNavData;
-import nurgling.navigation.ChunkNavGraph;
+import nurgling.navigation.NavChunk;
+import nurgling.navigation.NavGraph;
 import nurgling.navigation.ChunkNavManager;
 import nurgling.widgets.NMiniMap;
 
@@ -21,11 +21,11 @@ import java.util.Map;
  */
 public class MinimapChunkNavRenderer {
 
-    // Section configuration - must match ChunkNavData
-    private static final int TOTAL_SECTIONS = ChunkNavData.TOTAL_SECTIONS; // 25
-    private static final int SECTIONS_PER_SIDE = ChunkNavData.SECTIONS_PER_SIDE; // 5
+    // Section configuration - must match NavChunk
+    private static final int TOTAL_SECTIONS = nurgling.navigation.ChunkNavData.TOTAL_SECTIONS; // 25
+    private static final int SECTIONS_PER_SIDE = nurgling.navigation.ChunkNavData.SECTIONS_PER_SIDE; // 5
     // For rendering: overlay image is 100x100 pixels (MCache.cmaps), so section size = 100/5 = 20
-    // Note: ChunkNavData uses 200x200 cells internally, but overlay renders at tile resolution
+    // Note: NavChunk uses 200x200 cells internally, but overlay renders at tile resolution
     private static final int RENDER_PIXELS_PER_SECTION = MCache.cmaps.x / SECTIONS_PER_SIDE; // 100/5 = 20
 
     // Unseen sections: a dark wash with light diagonal hatching; the recorded area's edge: a faint accent line
@@ -68,7 +68,7 @@ public class MinimapChunkNavRenderer {
             return;
         }
 
-        ChunkNavGraph graph = chunkNav.getGraph();
+        NavGraph graph = chunkNav.getGraph();
         if (graph == null) {
             return;
         }
@@ -120,7 +120,7 @@ public class MinimapChunkNavRenderer {
                     }
 
                     // Look up ChunkNav data by grid ID
-                    ChunkNavData chunk = graph.getChunk(grid.id);
+                    NavChunk chunk = graph.getChunk(grid.id);
 
                     // Get section states
                     boolean[] sectionStates = new boolean[TOTAL_SECTIONS];

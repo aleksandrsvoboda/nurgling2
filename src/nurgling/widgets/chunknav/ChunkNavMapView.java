@@ -1,7 +1,7 @@
 package nurgling.widgets.chunknav;
 
 import haven.*;
-import nurgling.navigation.ChunkNavData;
+import nurgling.navigation.NavChunk;
 import nurgling.navigation.ChunkPath;
 import nurgling.navigation.ChunkPortal;
 import nurgling.styles.UITheme;
@@ -68,16 +68,16 @@ final class ChunkNavMapView extends MiniMap {
         Location loc = xlate(c);
         if (m == null || loc == null) return null;
         Coord sc = loc.tc.div(cmaps);
-        ChunkNavData chunk = m.chunkAt(loc.seg.id, sc);
+        NavChunk chunk = m.chunkAt(loc.seg.id, sc);
         if (chunk == null) return new Hit(null, sc, loc.tc.mod(cmaps), null);
         return new Hit(chunk, sc, loc.tc.mod(cmaps), portalAt(chunk, sc, c));
     }
 
     static final class Hit {
-        final ChunkNavData chunk;
+        final NavChunk chunk;
         final Coord sc, tile;
         final ChunkPortal portal;
-        Hit(ChunkNavData chunk, Coord sc, Coord tile, ChunkPortal portal) {
+        Hit(NavChunk chunk, Coord sc, Coord tile, ChunkPortal portal) {
             this.chunk = chunk; this.sc = sc; this.tile = tile; this.portal = portal;
         }
     }
@@ -87,10 +87,10 @@ final class ChunkNavMapView extends MiniMap {
         return (int) Math.max(UI.scale(4), Math.min(UI.scale(8), chunkpx / 14));
     }
 
-    private ChunkPortal portalAt(ChunkNavData chunk, Coord sc, Coord c) {
+    private ChunkPortal portalAt(NavChunk chunk, Coord sc, Coord c) {
         if (!showPortals || tilepx() * CHUNK_SIZE < UI.scale(20)) return null;
         int r = portalRadius() + UI.scale(2);
-        for (ChunkPortal p : chunk.portals) {
+        for (ChunkPortal p : chunk.portals()) {
             if (p.localCoord == null) continue;
             Coord pc = tileCentre(sc, p.localCoord.x, p.localCoord.y);
             if (pc != null && pc.dist(c) <= r) return p;
@@ -130,8 +130,8 @@ final class ChunkNavMapView extends MiniMap {
         ChunkNavModel m = wnd.model();
         if (m == null || p.chunks.isEmpty()) return;
         int minx = Integer.MAX_VALUE, miny = Integer.MAX_VALUE, maxx = Integer.MIN_VALUE, maxy = Integer.MIN_VALUE;
-        for (ChunkNavData c : p.chunks) {
-            MapFile.GridInfo info = m.at(c.gridId);
+        for (NavChunk c : p.chunks) {
+            MapFile.GridInfo info = m.at(c.gridId());
             if (info == null) continue;
             minx = Math.min(minx, info.sc.x); miny = Math.min(miny, info.sc.y);
             maxx = Math.max(maxx, info.sc.x); maxy = Math.max(maxy, info.sc.y);
@@ -156,8 +156,8 @@ final class ChunkNavMapView extends MiniMap {
         if (button != 1 || press) return false;
         Hit h = hitAt(xlate(loc));
         if (wnd.route().awaitingClick && h != null && h.chunk != null) {
-            wnd.select(h.chunk.gridId);
-            wnd.route().clicked(h.chunk.gridId, h.tile);
+            wnd.select(h.chunk.gridId());
+            wnd.route().clicked(h.chunk.gridId(), h.tile);
             return true;
         }
         if (h != null && h.portal != null) {
@@ -170,7 +170,7 @@ final class ChunkNavMapView extends MiniMap {
             lastPortalClick = h.portal;
             lastPortalClickAt = now;
         }
-        wnd.select(h == null || h.chunk == null ? -1 : h.chunk.gridId);
+        wnd.select(h == null || h.chunk == null ? -1 : h.chunk.gridId());
         return true;
     }
 
@@ -221,7 +221,7 @@ final class ChunkNavMapView extends MiniMap {
         for (nurgling.areas.NArea a : areas()) {
             Map<Long, haven.Area> pieces = nurgling.navigation.ChunkNavPlanner.pieces(a);
             boolean ok = reachable(m, a);
-            haven.Area under = h == null || h.chunk == null ? null : pieces.get(h.chunk.gridId);
+            haven.Area under = h == null || h.chunk == null ? null : pieces.get(h.chunk.gridId());
             boolean hot = under != null && under.contains(h.tile);
             Color edge = ok ? UITheme.ACCENT : ChunkPaint.SEAM;
             Coord label = null;
@@ -264,7 +264,7 @@ final class ChunkNavMapView extends MiniMap {
             int d = axis == 0 ? dx : dy;
             if (d == 0) continue;
             boolean east = axis == 0;
-            ChunkNavData o = m.chunkAt(dloc.seg.id, h.sc.add(east ? d : 0, east ? 0 : d));
+            NavChunk o = m.chunkAt(dloc.seg.id, h.sc.add(east ? d : 0, east ? 0 : d));
             if (o == null) continue;
             String r = d > 0 ? ChunkPaint.crossingReason(h.chunk, o, east) : ChunkPaint.crossingReason(o, h.chunk, east);
             if (sb.length() > 0) sb.append("\n");
@@ -281,7 +281,7 @@ final class ChunkNavMapView extends MiniMap {
         ChunkNavModel m = wnd.model();
         if (m != null && dloc != null) {
             paint.frame();
-            Map<Coord, ChunkNavData> grid = m.bySeg.get(dloc.seg.id);
+            Map<Coord, NavChunk> grid = m.bySeg.get(dloc.seg.id);
             if (grid == null) {
                 Tex t = ChunkNavText.tex(ChunkNavText.get("chunknav.map.empty"), UITheme.TEXT);
                 g.chcolor(0, 0, 0, 150);
@@ -333,13 +333,13 @@ final class ChunkNavMapView extends MiniMap {
         return Coord.of(px, px);
     }
 
-    private void drawLens(GOut g, ChunkNavModel m, Map<Coord, ChunkNavData> grid) {
+    private void drawLens(GOut g, ChunkNavModel m, Map<Coord, NavChunk> grid) {
         Coord csz = chunksz();
         boolean detail = csz.x >= UI.scale(24);
-        for (Map.Entry<Coord, ChunkNavData> e : grid.entrySet()) {
+        for (Map.Entry<Coord, NavChunk> e : grid.entrySet()) {
             Coord ul = screen(e.getKey().mul(cmaps));
             if (ul == null || !onscreen(ul, csz)) continue;
-            ChunkNavData c = e.getValue();
+            NavChunk c = e.getValue();
             switch (lens) {
                 case WALK:
                 case SEEN:
@@ -356,10 +356,24 @@ final class ChunkNavMapView extends MiniMap {
                     }
                     break;
                 case FRESH:
-                    tint(g, ul, csz, ChunkPaint.ageColor(c), 100);
+                    if (detail) {
+                        // Per section (5x5): the new map keeps a seen time for each; the classic map has one per chunk.
+                        int n = nurgling.navigation.ChunkNavData.SECTIONS_PER_SIDE;
+                        for (int sy = 0; sy < n; sy++) {
+                            for (int sx = 0; sx < n; sx++) {
+                                long t = c.sectionSeen(sy * n + sx);
+                                if (t <= 0) continue;
+                                Coord sul = ul.add(csz.x * sx / n, csz.y * sy / n);
+                                Coord ssz = Coord.of(csz.x * (sx + 1) / n - csz.x * sx / n, csz.y * (sy + 1) / n - csz.y * sy / n);
+                                tint(g, sul, ssz, ChunkPaint.ageColor(t), 100);
+                            }
+                        }
+                    } else {
+                        tint(g, ul, csz, ChunkPaint.ageColor(c), 100);
+                    }
                     break;
                 case REACH:
-                    Integer hops = m.hops == null ? null : m.hops.get(c.gridId);
+                    Integer hops = m.hops == null ? null : m.hops.get(c.gridId());
                     if (m.hops == null) {
                         tint(g, ul, csz, ChunkPaint.ISLAND, 60);
                     } else if (hops == null) {
@@ -387,7 +401,7 @@ final class ChunkNavMapView extends MiniMap {
         g.chcolor();
     }
 
-    private void drawBorders(GOut g, Map<Coord, ChunkNavData> grid) {
+    private void drawBorders(GOut g, Map<Coord, NavChunk> grid) {
         Coord csz = chunksz();
         if (csz.x < UI.scale(12)) return;
         Color col = new Color(255, 255, 255, 34);
@@ -402,18 +416,18 @@ final class ChunkNavMapView extends MiniMap {
      * where the edge tiles on both sides are walkable, a red seam where it can't cross at all (no neighbour link,
      * different instance, or no walkable pair of edge tiles).
      */
-    private void drawCrossings(GOut g, Map<Coord, ChunkNavData> grid) {
+    private void drawCrossings(GOut g, Map<Coord, NavChunk> grid) {
         Coord csz = chunksz();
         double t = tilepx();
         int w = Math.max(2, UI.scale(3));
-        for (Map.Entry<Coord, ChunkNavData> e : grid.entrySet()) {
+        for (Map.Entry<Coord, NavChunk> e : grid.entrySet()) {
             Coord sc = e.getKey();
-            ChunkNavData a = e.getValue();
+            NavChunk a = e.getValue();
             Coord ul = screen(sc.mul(cmaps));
             if (ul == null || !onscreen(ul, csz.add(csz))) continue;
             for (int dir = 0; dir < 2; dir++) {
                 boolean east = dir == 0;
-                ChunkNavData b = grid.get(sc.add(east ? 1 : 0, east ? 0 : 1));
+                NavChunk b = grid.get(sc.add(east ? 1 : 0, east ? 0 : 1));
                 if (b == null) continue;
                 boolean[] open = ChunkPaint.crossings(a, b, east);
                 boolean any = false;
@@ -522,7 +536,7 @@ final class ChunkNavMapView extends MiniMap {
         g.chcolor();
     }
 
-    private void drawPortals(GOut g, Map<Coord, ChunkNavData> grid) {
+    private void drawPortals(GOut g, Map<Coord, NavChunk> grid) {
         int r = portalRadius();
         Coord rr = Coord.of(r, r);
         ChunkPortal hovered = null;
@@ -530,8 +544,8 @@ final class ChunkNavMapView extends MiniMap {
             Hit h = hitAt(hover);
             if (h != null) hovered = h.portal;
         }
-        for (Map.Entry<Coord, ChunkNavData> e : grid.entrySet()) {
-            for (ChunkPortal p : e.getValue().portals) {
+        for (Map.Entry<Coord, NavChunk> e : grid.entrySet()) {
+            for (ChunkPortal p : e.getValue().portals()) {
                 if (p.localCoord == null) continue;
                 Coord c = tileCentre(e.getKey(), p.localCoord.x, p.localCoord.y);
                 if (c == null || c.x - r - 1 < 0 || c.y - r - 1 < 0 || c.x + r + 1 >= sz.x || c.y + r + 1 >= sz.y)
@@ -544,12 +558,14 @@ final class ChunkNavMapView extends MiniMap {
     /** A ring with the portal's direction inside: a door, a down arrow or an up arrow. Hollow when unlinked. */
     static void drawPortal(GOut g, Coord c, Coord rr, ChunkPortal p, boolean hot) {
         boolean linked = p.connectsToGridId != -1;
-        Color ring = hot ? UITheme.ACCENT : linked ? ChunkPaint.PORTAL : ChunkPaint.PORTAL_UNLINKED;
+        // Linked but given up on (failed in a row, or gone from its spot): the planner doesn't use it.
+        boolean suspect = linked && !p.usable();
+        Color ring = hot ? UITheme.ACCENT : suspect ? ChunkPaint.PORTAL_SUSPECT : linked ? ChunkPaint.PORTAL : ChunkPaint.PORTAL_UNLINKED;
         g.chcolor(0, 0, 0, 170);
         g.fellipse(c, rr.add(2, 2));
         g.chcolor(ring);
         g.fellipse(c, rr.add(1, 1));
-        g.chcolor(linked ? new Color(18, 60, 62) : new Color(28, 37, 38));
+        g.chcolor(linked && !suspect ? new Color(18, 60, 62) : new Color(28, 37, 38));
         g.fellipse(c, rr.sub(1, 1));
         g.chcolor(ring);
         int s = Math.max(2, rr.x / 2);

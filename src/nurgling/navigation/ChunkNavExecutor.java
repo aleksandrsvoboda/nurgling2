@@ -27,7 +27,7 @@ import static nurgling.navigation.ChunkNavConfig.*;
 public class ChunkNavExecutor implements Action {
     private final ChunkPath path;
     private final NArea targetArea;
-    private final ChunkNavGraph graph;
+    private final NavGraph graph;
     private final ChunkNavManager manager;
 
     private int replanAttempts = 0;
@@ -113,8 +113,8 @@ public class ChunkNavExecutor implements Action {
         for (ChunkPath.PathSegment segment : path.segments) {
             segmentIndex++;
 
-            ChunkNavData segmentChunk = graph.getChunk(segment.gridId);
-            Layer segmentLayer = segmentChunk != null ? Layer.fromString(segmentChunk.layer) : Layer.OUTSIDE;
+            NavChunk segmentChunk = graph.getChunk(segment.gridId);
+            Layer segmentLayer = segmentChunk != null ? Layer.fromString(segmentChunk.layer()) : Layer.OUTSIDE;
             boolean sameLayer = segmentLayer == currentLayer;
 
             // Calculate targetGridId for PORTAL segments (the grid we'll be in after the portal)
@@ -167,6 +167,7 @@ public class ChunkNavExecutor implements Action {
                 // Handle portal traversal failure - replan instead of continuing
                 if (portalResult == null || !portalResult.IsSuccess()) {
                     failedPortalChunks.add(segment.gridId);
+                    manager.portalFailed(segment.gridId, targetGridId);
                     if (replanAttempts < MAX_REPLAN_ATTEMPTS) {
                         replanAttempts++;
                         gui.msg("ChunkNav: Replanning after portal failure");
@@ -189,9 +190,9 @@ public class ChunkNavExecutor implements Action {
         try {
             long gridId = graph.getPlayerChunkId();
             if (gridId != -1) {
-                ChunkNavData chunk = graph.getChunk(gridId);
+                NavChunk chunk = graph.getChunk(gridId);
                 if (chunk != null) {
-                    return Layer.fromString(chunk.layer);
+                    return Layer.fromString(chunk.layer());
                 }
             }
         } catch (Exception e) {
@@ -207,16 +208,16 @@ public class ChunkNavExecutor implements Action {
         Gob player = gui.map.player();
         if (player == null) return Results.FAIL();
 
-        ChunkNavData sourceChunk = graph.getChunk(segment.gridId);
-        Layer sourceLayer = sourceChunk != null ? Layer.fromString(sourceChunk.layer) : Layer.OUTSIDE;
-        ChunkNavData targetChunk = graph.getChunk(targetGridId);
-        Layer targetLayer = targetChunk != null ? Layer.fromString(targetChunk.layer) : Layer.UNKNOWN;
+        NavChunk sourceChunk = graph.getChunk(segment.gridId);
+        Layer sourceLayer = sourceChunk != null ? Layer.fromString(sourceChunk.layer()) : Layer.OUTSIDE;
+        NavChunk targetChunk = graph.getChunk(targetGridId);
+        Layer targetLayer = targetChunk != null ? Layer.fromString(targetChunk.layer()) : Layer.UNKNOWN;
 
         String expectedPortalType = getExpectedPortalType(sourceLayer, targetLayer);
 
-        ChunkNavData chunk = graph.getChunk(segment.gridId);
-        if (chunk != null && !chunk.portals.isEmpty()) {
-            List<ChunkPortal> portalsCopy = new ArrayList<>(chunk.portals);
+        NavChunk chunk = graph.getChunk(segment.gridId);
+        if (chunk != null && !chunk.portals().isEmpty()) {
+            List<ChunkPortal> portalsCopy = new ArrayList<>(chunk.portals());
 
             // Rank all portals by priority score
             List<ScoredPortal> rankedPortals = rankPortalCandidates(
@@ -336,14 +337,14 @@ public class ChunkNavExecutor implements Action {
     private Gob findVisiblePortalForTargetGrid(NGameUI gui, long currentGridId, long targetGridId) {
         if (targetGridId == -1) return null;
 
-        ChunkNavData currentChunk = graph.getChunk(currentGridId);
-        if (currentChunk == null || currentChunk.portals.isEmpty()) return null;
+        NavChunk currentChunk = graph.getChunk(currentGridId);
+        if (currentChunk == null || currentChunk.portals().isEmpty()) return null;
 
         Gob player = gui.map.player();
         if (player == null) return null;
 
         // Find portals that connect to the target grid
-        for (ChunkPortal portal : currentChunk.portals) {
+        for (ChunkPortal portal : currentChunk.portals()) {
             if (portal.connectsToGridId != targetGridId) continue;
             if (portal.gobHash == null) continue;
 
@@ -680,7 +681,7 @@ public class ChunkNavExecutor implements Action {
             return SegmentWalkResult.success();
         }
 
-        ChunkNavData segmentChunk = graph.getChunk(segment.gridId);
+        NavChunk segmentChunk = graph.getChunk(segment.gridId);
 
         // Get LIVE worldTileOrigin from MCache
         Coord liveWorldTileOrigin = null;
@@ -702,8 +703,8 @@ public class ChunkNavExecutor implements Action {
         // Determine which worldTileOrigin to use
         Coord currentWorldTileOrigin = liveWorldTileOrigin;
         String originSource = "LIVE";
-        if (currentWorldTileOrigin == null && segmentChunk != null && segmentChunk.worldTileOrigin != null) {
-            currentWorldTileOrigin = segmentChunk.worldTileOrigin;
+        if (currentWorldTileOrigin == null && segmentChunk != null && segmentChunk.worldTileOrigin() != null) {
+            currentWorldTileOrigin = segmentChunk.worldTileOrigin();
             originSource = "STORED_CHUNK";
         } else if (currentWorldTileOrigin == null && segment.worldTileOrigin != null) {
             currentWorldTileOrigin = segment.worldTileOrigin;
@@ -1061,9 +1062,9 @@ public class ChunkNavExecutor implements Action {
             // Grid not loaded in MCache
         }
 
-        ChunkNavData chunk = graph.getChunk(waypoint.gridId);
-        if (chunk != null && chunk.worldTileOrigin != null) {
-            Coord tileCoord = chunk.worldTileOrigin.add(waypoint.localCoord);
+        NavChunk chunk = graph.getChunk(waypoint.gridId);
+        if (chunk != null && chunk.worldTileOrigin() != null) {
+            Coord tileCoord = chunk.worldTileOrigin().add(waypoint.localCoord);
             return tileCoord.mul(MCache.tilesz).add(MCache.tilehsz);
         }
 
@@ -1093,7 +1094,7 @@ public class ChunkNavExecutor implements Action {
                 return Results.FAIL();
             }
 
-            ChunkNavData chunk = graph.getChunk(playerGrid.id);
+            NavChunk chunk = graph.getChunk(playerGrid.id);
             if (chunk == null) {
                 return walkTowardTarget(target, gui, WalkConfig.STEP_BY_STEP);
             }
@@ -1284,9 +1285,9 @@ public class ChunkNavExecutor implements Action {
             }
 
             if (basePosition == null) {
-                ChunkNavData chunk = graph.getChunk(gridId);
-                if (chunk != null && chunk.worldTileOrigin != null) {
-                    Coord tileCoord = chunk.worldTileOrigin.add(portal.localCoord);
+                NavChunk chunk = graph.getChunk(gridId);
+                if (chunk != null && chunk.worldTileOrigin() != null) {
+                    Coord tileCoord = chunk.worldTileOrigin().add(portal.localCoord);
                     basePosition = tileCoord.mul(MCache.tilesz).add(MCache.tilehsz);
                 }
             }

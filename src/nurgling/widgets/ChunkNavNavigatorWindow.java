@@ -90,7 +90,7 @@ public class ChunkNavNavigatorWindow extends Window {
     private void updateStats() {
         ChunkNavManager manager = getChunkNavManager();
         if (manager != null && manager.isInitialized()) {
-            ChunkNavGraph graph = manager.getGraph();
+            NavGraph graph = manager.getGraph();
             statusLabel.settext("Chunks: " + graph.getChunkCount() + ", Areas: " + areas.size());
         } else {
             statusLabel.settext("ChunkNav not initialized");

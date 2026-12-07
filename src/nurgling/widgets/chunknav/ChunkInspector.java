@@ -1,7 +1,7 @@
 package nurgling.widgets.chunknav;
 
 import haven.*;
-import nurgling.navigation.ChunkNavData;
+import nurgling.navigation.NavChunk;
 import nurgling.navigation.ChunkPortal;
 import nurgling.styles.UITheme;
 
@@ -68,9 +68,9 @@ final class ChunkInspector extends Widget {
     public void tick(double dt) {
         super.tick(dt);
         if (deleteArmed != 0 && Utils.rtime() - deleteArmed >= 4) selectionChanged();
-        ChunkNavData c = wnd.selectedChunk();
+        NavChunk c = wnd.selectedChunk();
         plan.visible = rerecord.visible = delete.visible = c != null;
-        rerecord.disable(c == null || !wnd.isLoaded(c.gridId));
+        rerecord.disable(c == null || !wnd.isLoaded(c.gridId()));
         deleteAll.visible = c == null;
     }
 
@@ -83,7 +83,7 @@ final class ChunkInspector extends Widget {
         g.chcolor();
         portalRows.clear();
         ChunkNavModel m = wnd.model();
-        ChunkNavData c = wnd.selectedChunk();
+        NavChunk c = wnd.selectedChunk();
         int y = PAD;
         if (m == null) {
             g.image(ChunkNavText.tex(ChunkNavText.get("chunknav.status.loading"), UITheme.MUTED), Coord.of(PAD, y));
@@ -121,13 +121,13 @@ final class ChunkInspector extends Widget {
         return y;
     }
 
-    private int drawChunk(GOut g, ChunkNavModel m, ChunkNavData c, int y) {
+    private int drawChunk(GOut g, ChunkNavModel m, NavChunk c, int y) {
         Tex t1 = ChunkNavText.tex(ChunkNavText.title, ChunkNavText.get("chunknav.insp.chunk"), UITheme.TEXT);
         g.image(t1, Coord.of(PAD, y));
-        g.image(ChunkNavText.tex(ChunkNavText.body, ChunkNavText.hex(c.gridId), UITheme.ACCENT), Coord.of(PAD + t1.sz().x + UI.scale(6), y + UI.scale(1)));
+        g.image(ChunkNavText.tex(ChunkNavText.body, ChunkNavText.hex(c.gridId()), UITheme.ACCENT), Coord.of(PAD + t1.sz().x + UI.scale(6), y + UI.scale(1)));
         y += t1.sz().y + UI.scale(3);
-        y = line(g, ChunkNavText.small, m.placeName(c) + " · " + ChunkNavText.layer(c) + " · #" + c.instanceId, UITheme.MUTED, y);
-        if (c.gridId == wnd.playerChunk())
+        y = line(g, ChunkNavText.small, m.placeName(c) + " · " + ChunkNavText.layer(c) + " · #" + c.instanceId(), UITheme.MUTED, y);
+        if (c.gridId() == wnd.playerChunk())
             y = line(g, ChunkNavText.small, ChunkNavText.get("chunknav.insp.here"), UITheme.ACCENT, y);
 
         ChunkPaint.Stats s = wnd.map().paint().stats(c);
@@ -136,9 +136,12 @@ final class ChunkInspector extends Widget {
         y = bar(g, ChunkNavText.get("chunknav.insp.blocked", s.blockedPct()), s.blockedPct(), ChunkPaint.BLOCKED, y);
 
         y += UI.scale(2);
-        y = kv(g, ChunkNavText.get("chunknav.insp.updated"), ChunkNavText.age(c.lastUpdated)
-                + " · " + ChunkNavText.get("chunknav.insp.confidence", Math.round(c.getCurrentConfidence() * 100)), y);
-        Integer hops = m.hops == null ? null : m.hops.get(c.gridId);
+        // The classic map keeps a confidence that decays; the new map keeps a time per section instead.
+        String conf = c instanceof nurgling.navigation.ChunkNavData
+                ? " · " + ChunkNavText.get("chunknav.insp.confidence", Math.round(((nurgling.navigation.ChunkNavData) c).getCurrentConfidence() * 100))
+                : "";
+        y = kv(g, ChunkNavText.get("chunknav.insp.updated"), ChunkNavText.age(c.lastUpdated()) + conf, y);
+        Integer hops = m.hops == null ? null : m.hops.get(c.gridId());
         String reach = m.hops == null ? ChunkNavText.get("chunknav.reach.unknown")
                 : hops == null ? ChunkNavText.get("chunknav.reach.island") : ChunkNavText.get("chunknav.reach.hops", hops);
         y = kv(g, ChunkNavText.get("chunknav.insp.from_you"), reach, y);
@@ -146,11 +149,11 @@ final class ChunkInspector extends Widget {
         y = header(g, ChunkNavText.get("chunknav.insp.borders"), y);
         y = drawBorders(g, m, c, y);
 
-        y = header(g, ChunkNavText.get("chunknav.insp.portals", c.portals.size()), y);
+        y = header(g, ChunkNavText.get("chunknav.insp.portals", c.portals().size()), y);
         int limit = plan.c.y - UI.scale(6);
-        if (c.portals.isEmpty())
+        if (c.portals().isEmpty())
             y = line(g, ChunkNavText.small, ChunkNavText.get("chunknav.insp.no_portals"), UITheme.MUTED, y);
-        for (ChunkPortal p : c.portals) {
+        for (ChunkPortal p : c.portals()) {
             int rowh = UI.scale(30);
             if (y + rowh > limit) {
                 line(g, ChunkNavText.small, "…", UITheme.MUTED, y);
@@ -190,17 +193,17 @@ final class ChunkInspector extends Widget {
     }
 
     /** A small square of the chunk with the planner's crossings to each neighbour drawn on its sides. */
-    private int drawBorders(GOut g, ChunkNavModel m, ChunkNavData c, int y) {
+    private int drawBorders(GOut g, ChunkNavModel m, NavChunk c, int y) {
         int box = UI.scale(60), x0 = PAD + UI.scale(4), y0 = y + UI.scale(4);
         g.chcolor(UITheme.INPUT);
         g.frect(Coord.of(x0, y0), Coord.of(box, box));
         g.chcolor();
         ChunkNavMapView.frame(g, Coord.of(x0, y0), Coord.of(box, box), UITheme.LINE);
-        long[] nb = {c.neighborNorth, c.neighborEast, c.neighborSouth, c.neighborWest};
+        long[] nb = {c.neighborNorth(), c.neighborEast(), c.neighborSouth(), c.neighborWest()};
         String[] dirs = {"N", "E", "S", "W"};
         StringBuilder missing = new StringBuilder();
         for (int side = 0; side < 4; side++) {
-            ChunkNavData o = nb[side] == -1 ? null : m.byId.get(nb[side]);
+            NavChunk o = nb[side] == -1 ? null : m.byId.get(nb[side]);
             if (o == null) {
                 missing.append(missing.length() == 0 ? "" : " ").append(dirs[side]);
                 continue;

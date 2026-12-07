@@ -5,7 +5,7 @@ import haven.render.Homo3D;
 import haven.render.Pipe;
 import haven.render.RenderTree;
 import nurgling.NUtils;
-import nurgling.navigation.ChunkNavData;
+import nurgling.navigation.NavChunk;
 import nurgling.navigation.ChunkPortal;
 
 /**
@@ -15,10 +15,10 @@ import nurgling.navigation.ChunkPortal;
 public class PortalLabel extends Sprite implements RenderTree.Node, PView.Render2D {
     public final Tex tex = Resource.loadtex("nurgling/hud/point");
     public final ChunkPortal portal;
-    public final ChunkNavData chunk;
+    public final NavChunk chunk;
     Coord sc;
 
-    public PortalLabel(Owner owner, ChunkNavData chunk, ChunkPortal portal) {
+    public PortalLabel(Owner owner, NavChunk chunk, ChunkPortal portal) {
         super(owner, null);
         this.chunk = chunk;
         this.portal = portal;
@@ -34,7 +34,7 @@ public class PortalLabel extends Sprite implements RenderTree.Node, PView.Render
         c.x = c.x / 2;
 
         // Color based on whether portal has a connection
-        if (portal.connectsToGridId != -1) {
+        if (portal.usable()) {
             g.chcolor(128, 255, 128, 255); // Green = has connection
         } else {
             g.chcolor(255, 128, 128, 255); // Red = no connection
