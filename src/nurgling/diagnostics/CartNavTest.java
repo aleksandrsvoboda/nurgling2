@@ -11,7 +11,7 @@ import nurgling.actions.Results;
 import nurgling.actions.cart.ParkCart;
 import nurgling.actions.cart.TieCart;
 import nurgling.areas.NArea;
-import nurgling.navigation.ChunkNavData;
+import nurgling.navigation.NavChunk;
 import nurgling.navigation.ChunkNavManager;
 import nurgling.navigation.ChunkPath;
 import nurgling.tools.VehicleMarker;
@@ -213,16 +213,16 @@ public class CartNavTest implements Action {
             log("chunk navigation not ready");
             return Results.ERROR("nav");
         }
-        for (ChunkNavData chunk : nav.getGraph().getAllChunks()) {
-            for (nurgling.navigation.ChunkPortal p : chunk.portals) {
+        for (NavChunk chunk : nav.getGraph().getAllChunks()) {
+            for (nurgling.navigation.ChunkPortal p : chunk.portals()) {
                 if (p.gobName == null || !(p.gobName.contains("greathall") || p.gobName.contains("stonemansion")))
                     continue;
                 String world = "-";
-                haven.MCache.Grid g = gui.map.glob.map.findGrid(chunk.gridId);
+                haven.MCache.Grid g = gui.map.glob.map.findGrid(chunk.gridId());
                 if (g != null && p.localCoord != null)
                     world = fmt(p.localCoord.add(g.ul).mul(haven.MCache.tilesz).add(haven.MCache.tilehsz));
-                log(String.format("portal %s in chunk %d (%s): tile %s exit %s -> chunk %d, world %s", p.gobName, chunk.gridId,
-                        chunk.layer, p.localCoord, p.exitLocalCoord, p.connectsToGridId, world));
+                log(String.format("portal %s in chunk %d (%s): tile %s exit %s -> chunk %d, world %s", p.gobName, chunk.gridId(),
+                        chunk.layer(), p.localCoord, p.exitLocalCoord, p.connectsToGridId, world));
             }
         }
         // Inside the great hall's interior chunk: how much is walkable, and whether the door's landing tile connects to
@@ -230,14 +230,14 @@ public class CartNavTest implements Action {
         NArea globeArea = reachableByName("Snow Globe");
         if (globeArea != null) {
             for (Long grid : globeArea.space.space.keySet()) {
-                ChunkNavData c = nav.getGraph().getChunk(grid);
+                NavChunk c = nav.getGraph().getChunk(grid);
                 if (c == null)
                     continue;
-                int cs = c.walkability.length, walkable = 0, observed = 0;
+                int cs = c.cells().length, walkable = 0, observed = 0;
                 for (int x = 0; x < cs; x++)
                     for (int y = 0; y < cs; y++) {
-                        if (c.walkability[x][y] == 0) walkable++;
-                        if (c.observed[x][y]) observed++;
+                        if (c.cells()[x][y] == 0) walkable++;
+                        if (c.isObserved(x, y)) observed++;
                     }
                 haven.Area ar = globeArea.space.space.get(grid).area;
                 int areaTiles = 0, areaWalkable = 0;
@@ -248,7 +248,7 @@ public class CartNavTest implements Action {
                     }
                 log(String.format("interior chunk %d: %d/%d cells walkable, %d observed; Snow Globe tiles %s-%s: %d/%d walkable",
                         grid, walkable, cs * cs, observed, ar.ul, ar.br, areaWalkable, areaTiles));
-                for (nurgling.navigation.ChunkPortal p : c.portals) {
+                for (nurgling.navigation.ChunkPortal p : c.portals()) {
                     haven.Coord t = p.localCoord;
                     log("    door " + p.gobName + " tile " + t + " walkable=" + (t != null && tileWalkable(c, t.x, t.y))
                             + "; flood from it reaches Snow Globe: " + (t != null && floodReaches(c, t, ar)));
@@ -259,11 +259,11 @@ public class CartNavTest implements Action {
         NArea globe = reachableByName("Snow Globe");
         if (globe != null) {
             for (Long grid : globe.space.space.keySet()) {
-                ChunkNavData c = nav.getGraph().getChunk(grid);
-                log("Snow Globe (" + globe.id + ") grid " + grid + ": " + (c == null ? "NO CHUNK" : "chunk layer " + c.layer
-                        + " instance " + c.instanceId + ", " + c.portals.size() + " portals"));
+                NavChunk c = nav.getGraph().getChunk(grid);
+                log("Snow Globe (" + globe.id + ") grid " + grid + ": " + (c == null ? "NO CHUNK" : "chunk layer " + c.layer()
+                        + " instance " + c.instanceId() + ", " + c.portals().size() + " portals"));
                 if (c != null)
-                    for (nurgling.navigation.ChunkPortal p : c.portals)
+                    for (nurgling.navigation.ChunkPortal p : c.portals())
                         log("    portal " + p.gobName + " tile " + p.localCoord + " exit " + p.exitLocalCoord + " -> " + p.connectsToGridId);
             }
             ChunkPath before = nav.planToArea(globe);
@@ -279,9 +279,9 @@ public class CartNavTest implements Action {
                 Coord2d door = hall.rc.add(out.mul(hall.ngob.hitBox.end.x + haven.MCache.tilehsz.x));
                 haven.Coord tile = door.floor(haven.MCache.tilesz);
                 haven.MCache.Grid g = gui.map.glob.map.getgridt(tile);
-                for (ChunkNavData chunk : nav.getGraph().getAllChunks())
-                    for (nurgling.navigation.ChunkPortal p : chunk.portals)
-                        if ("gfx/terobjs/arch/greathall".equals(p.gobName) && chunk.gridId == g.id) {
+                for (NavChunk chunk : nav.getGraph().getAllChunks())
+                    for (nurgling.navigation.ChunkPortal p : chunk.portals())
+                        if ("gfx/terobjs/arch/greathall".equals(p.gobName) && chunk.gridId() == g.id) {
                             haven.Coord was = p.localCoord;
                             p.localCoord = tile.sub(g.ul);
                             ChunkPath after = new nurgling.navigation.ChunkNavPlanner(nav.getGraph()).planToArea(globe);
@@ -304,17 +304,17 @@ public class CartNavTest implements Action {
         return Results.SUCCESS();
     }
 
-    private static boolean tileWalkable(ChunkNavData c, int tx, int ty) {
+    private static boolean tileWalkable(NavChunk c, int tx, int ty) {
         int cx = tx * 2, cy = ty * 2;
-        if (cx < 0 || cy < 0 || cx + 1 >= c.walkability.length || cy + 1 >= c.walkability.length)
+        if (cx < 0 || cy < 0 || cx + 1 >= c.cells().length || cy + 1 >= c.cells().length)
             return false;
-        byte[][] w = c.walkability;
+        byte[][] w = c.cells();
         return w[cx][cy] == 0 || w[cx + 1][cy] == 0 || w[cx][cy + 1] == 0 || w[cx + 1][cy + 1] == 0;
     }
 
     /** Whether walkable tiles connect `from` (or a tile next to it) to any tile of `area`, within the chunk. */
-    private static boolean floodReaches(ChunkNavData c, haven.Coord from, haven.Area area) {
-        int n = c.walkability.length / 2;
+    private static boolean floodReaches(NavChunk c, haven.Coord from, haven.Area area) {
+        int n = c.cells().length / 2;
         boolean[][] seen = new boolean[n][n];
         ArrayDeque<haven.Coord> q = new ArrayDeque<>();
         for (int dx = -1; dx <= 1; dx++)
@@ -440,8 +440,8 @@ public class CartNavTest implements Action {
                 Integer gh = hops.get(grid);
                 if (gh != null)
                     h = Math.min(h, gh);
-                ChunkNavData chunk = nav.getGraph().getChunk(grid);
-                String l = (chunk == null) ? null : chunk.layer;
+                NavChunk chunk = nav.getGraph().getChunk(grid);
+                String l = (chunk == null) ? null : chunk.layer();
                 if (layer == null)
                     layer = l;
                 else if (!layer.equals(l))
@@ -492,8 +492,8 @@ public class CartNavTest implements Action {
                 Integer h = hops.get(grid);
                 if (h != null && h <= maxHops)
                     near = true;
-                ChunkNavData chunk = nav.getGraph().getChunk(grid);
-                if (chunk == null || !"outside".equals(chunk.layer))
+                NavChunk chunk = nav.getGraph().getChunk(grid);
+                if (chunk == null || !"outside".equals(chunk.layer()))
                     outdoors = false;
             }
             if (near && outdoors) {
