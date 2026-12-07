@@ -3,7 +3,7 @@ package nurgling.widgets.chunknav;
 import haven.*;
 import nurgling.areas.NArea;
 import nurgling.navigation.AreaGoalSet;
-import nurgling.navigation.ChunkNavData;
+import nurgling.navigation.NavChunk;
 import nurgling.navigation.ChunkNavManager;
 import nurgling.navigation.ChunkNavPlanner;
 import nurgling.navigation.ChunkPath;
@@ -150,12 +150,12 @@ final class RouteBar extends Widget {
             return;
         }
         if (chosen.special == 1) {
-            ChunkNavData c = wnd.selectedChunk();
+            NavChunk c = wnd.selectedChunk();
             if (c == null) {
                 result = new Result(null, chosen.label, -1, ChunkNavText.get("chunknav.route.no_selection"), 0);
                 return;
             }
-            start(c.gridId, centreTile(c), ChunkNavText.get("chunknav.route.chunk", ChunkNavText.hex(c.gridId)));
+            start(c.gridId(), centreTile(c), ChunkNavText.get("chunknav.route.chunk", ChunkNavText.hex(c.gridId())));
             return;
         }
         NArea area = chosen.area;
@@ -183,7 +183,7 @@ final class RouteBar extends Widget {
     }
 
     /** The walkable tile nearest the middle of a chunk, so "plan to this chunk" doesn't aim at a wall. */
-    private static Coord centreTile(ChunkNavData c) {
+    private static Coord centreTile(NavChunk c) {
         Coord best = Coord.of(CHUNK_SIZE / 2, CHUNK_SIZE / 2);
         int bd = Integer.MAX_VALUE;
         for (int y = 0; y < CHUNK_SIZE; y++)
@@ -334,11 +334,11 @@ final class RouteBar extends Widget {
             if (s.type == ChunkPath.SegmentType.PORTAL && i + 1 < segs.size()) {
                 if (walk > 0) res.add(new Object[] {ChunkNavText.get("chunknav.route.walk", walk), -1L});
                 walk = 0;
-                ChunkNavData from = m.byId.get(s.gridId), to = m.byId.get(segs.get(i + 1).gridId);
+                NavChunk from = m.byId.get(s.gridId), to = m.byId.get(segs.get(i + 1).gridId);
                 ChunkPortal p = from == null || s.steps.isEmpty() ? null : portalTo(from, segs.get(i + 1).gridId, s.steps.get(s.steps.size() - 1).localCoord);
                 String what = p == null ? ChunkNavText.get("chunknav.portal.door") : ChunkNavText.gobTitle(p.gobName);
                 String where = to == null ? "?" : m.placeName(to);
-                res.add(new Object[] {what + " → " + where, to == null ? -1L : to.gridId});
+                res.add(new Object[] {what + " → " + where, to == null ? -1L : to.gridId()});
             }
         }
         if (walk > 0) res.add(new Object[] {ChunkNavText.get("chunknav.route.walk_end", walk), -1L});
@@ -346,10 +346,10 @@ final class RouteBar extends Widget {
     }
 
     /** The linked portal of a chunk that leads to a grid, nearest the tile the route leaves from. */
-    static ChunkPortal portalTo(ChunkNavData from, long to, Coord near) {
+    static ChunkPortal portalTo(NavChunk from, long to, Coord near) {
         ChunkPortal best = null;
         double bd = Double.MAX_VALUE;
-        for (ChunkPortal p : from.portals) {
+        for (ChunkPortal p : from.portals()) {
             if (p.connectsToGridId != to || p.localCoord == null) continue;
             double d = near == null ? 0 : p.localCoord.dist(near);
             if (d < bd) {bd = d; best = p;}

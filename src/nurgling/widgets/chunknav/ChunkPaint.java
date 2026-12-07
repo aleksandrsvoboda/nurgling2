@@ -3,7 +3,7 @@ package nurgling.widgets.chunknav;
 import haven.*;
 import nurgling.navigation.AreaGoalSet;
 import nurgling.navigation.ChunkLayout;
-import nurgling.navigation.ChunkNavData;
+import nurgling.navigation.NavChunk;
 
 import java.awt.Color;
 import java.awt.image.WritableRaster;
@@ -29,14 +29,19 @@ final class ChunkPaint {
     static final Color SEAM = new Color(224, 96, 90);
     static final Color PORTAL = new Color(95, 211, 214);
     static final Color PORTAL_UNLINKED = new Color(190, 200, 200);
+    static final Color PORTAL_SUSPECT = new Color(224, 96, 90);
     static final Color ISLAND = new Color(70, 72, 78);
 
     /** Freshness bands: under 6 h, under 1.5 d, under 3 d, older. */
     static final Color[] AGE = {new Color(95, 211, 214), new Color(122, 209, 122), new Color(232, 201, 90), new Color(224, 96, 90)};
     static final double[] AGE_HOURS = {6, 36, 72};
 
-    static Color ageColor(ChunkNavData c) {
-        double h = (System.currentTimeMillis() - c.lastUpdated) / 3_600_000.0;
+    static Color ageColor(NavChunk c) {
+        return ageColor(c.lastUpdated());
+    }
+
+    static Color ageColor(long when) {
+        double h = (System.currentTimeMillis() - when) / 3_600_000.0;
         for (int i = 0; i < AGE_HOURS.length; i++)
             if (h < AGE_HOURS[i]) return AGE[i];
         return AGE[AGE.length - 1];
@@ -65,9 +70,9 @@ final class ChunkPaint {
 
     private final Map<Long, Stats> stats = new HashMap<>();
 
-    Stats stats(ChunkNavData c) {
-        Stats s = stats.get(c.gridId);
-        if (s != null && s.stamp == c.lastUpdated) return s;
+    Stats stats(NavChunk c) {
+        Stats s = stats.get(c.gridId());
+        if (s != null && s.stamp == c.lastUpdated()) return s;
         int seen = 0, blocked = 0, partial = 0;
         for (int y = 0; y < CHUNK_SIZE; y++) {
             for (int x = 0; x < CHUNK_SIZE; x++) {
@@ -77,36 +82,35 @@ final class ChunkPaint {
                 else if (tilePartial(c, x, y)) partial++;
             }
         }
-        s = new Stats(c.lastUpdated, seen, blocked, partial);
-        stats.put(c.gridId, s);
+        s = new Stats(c.lastUpdated(), seen, blocked, partial);
+        stats.put(c.gridId(), s);
         return s;
     }
 
-    static boolean tileSeen(ChunkNavData c, int x, int y) {
+    static boolean tileSeen(NavChunk c, int x, int y) {
         int cx = x * CELLS_PER_TILE, cy = y * CELLS_PER_TILE;
-        boolean[][] o = c.observed;
-        return o[cx][cy] || o[cx + 1][cy] || o[cx][cy + 1] || o[cx + 1][cy + 1];
+        return c.isObserved(cx, cy) || c.isObserved(cx + 1, cy) || c.isObserved(cx, cy + 1) || c.isObserved(cx + 1, cy + 1);
     }
 
-    static boolean tilePartial(ChunkNavData c, int x, int y) {
+    static boolean tilePartial(NavChunk c, int x, int y) {
         int cx = x * CELLS_PER_TILE, cy = y * CELLS_PER_TILE;
-        byte[][] w = c.walkability;
+        byte[][] w = c.cells();
         return w[cx][cy] != 0 || w[cx + 1][cy] != 0 || w[cx][cy + 1] != 0 || w[cx + 1][cy + 1] != 0;
     }
 
     /* ---- crossings between neighbours ---- */
 
     /** Whether a is linked to b as its east (or south) neighbour, in either chunk's record. */
-    static boolean linked(ChunkNavData a, ChunkNavData b, boolean east) {
-        return east ? (a.neighborEast == b.gridId || b.neighborWest == a.gridId)
-                    : (a.neighborSouth == b.gridId || b.neighborNorth == a.gridId);
+    static boolean linked(NavChunk a, NavChunk b, boolean east) {
+        return east ? (a.neighborEast() == b.gridId() || b.neighborWest() == a.gridId())
+                    : (a.neighborSouth() == b.gridId() || b.neighborNorth() == a.gridId());
     }
 
     /**
      * Per tile along the border between a and its east (or south) neighbour b: can the planner step across there?
      * The same rule as UnifiedTilePathfinder: linked neighbours of one layer and instance, walkable tiles on both sides.
      */
-    static boolean[] crossings(ChunkNavData a, ChunkNavData b, boolean east) {
+    static boolean[] crossings(NavChunk a, NavChunk b, boolean east) {
         boolean[] open = new boolean[CHUNK_SIZE];
         if (!linked(a, b, east) || !ChunkLayout.walkable(a, b)) return open;
         int last = CHUNK_SIZE - 1;
@@ -124,7 +128,7 @@ final class ChunkPaint {
     }
 
     /** Why the planner can or can't cross the border a|b, in words. */
-    static String crossingReason(ChunkNavData a, ChunkNavData b, boolean east) {
+    static String crossingReason(NavChunk a, NavChunk b, boolean east) {
         if (!linked(a, b, east)) return ChunkNavText.get("chunknav.cross.unlinked");
         if (!ChunkLayout.walkable(a, b)) return ChunkNavText.get("chunknav.cross.instance");
         int n = countOpen(crossings(a, b, east));
@@ -135,7 +139,7 @@ final class ChunkPaint {
      * Hops from a chunk to every chunk the planner could reach from it: across neighbour borders with at least one
      * open crossing, and through linked portals. Null when the start chunk isn't recorded.
      */
-    static Map<Long, Integer> reach(Map<Long, ChunkNavData> byId, long start) {
+    static Map<Long, Integer> reach(Map<Long, NavChunk> byId, long start) {
         if (!byId.containsKey(start)) return null;
         Map<Long, Integer> hops = new HashMap<>();
         ArrayDeque<Long> queue = new ArrayDeque<>();
@@ -143,19 +147,19 @@ final class ChunkPaint {
         queue.add(start);
         while (!queue.isEmpty()) {
             long id = queue.poll();
-            ChunkNavData c = byId.get(id);
+            NavChunk c = byId.get(id);
             int next = hops.get(id) + 1;
-            long[] nb = {c.neighborEast, c.neighborSouth, c.neighborWest, c.neighborNorth};
+            long[] nb = {c.neighborEast(), c.neighborSouth(), c.neighborWest(), c.neighborNorth()};
             for (int d = 0; d < 4; d++) {
-                ChunkNavData o = nb[d] == -1 ? null : byId.get(nb[d]);
-                if (o == null || hops.containsKey(o.gridId)) continue;
+                NavChunk o = nb[d] == -1 ? null : byId.get(nb[d]);
+                if (o == null || hops.containsKey(o.gridId())) continue;
                 boolean[] open = d == 0 ? crossings(c, o, true) : d == 1 ? crossings(c, o, false)
                                : d == 2 ? crossings(o, c, true) : crossings(o, c, false);
                 if (countOpen(open) == 0) continue;
-                hops.put(o.gridId, next);
-                queue.add(o.gridId);
+                hops.put(o.gridId(), next);
+                queue.add(o.gridId());
             }
-            for (nurgling.navigation.ChunkPortal p : c.portals) {
+            for (nurgling.navigation.ChunkPortal p : c.portals()) {
                 if (p.connectsToGridId == -1 || hops.containsKey(p.connectsToGridId) || !byId.containsKey(p.connectsToGridId)) continue;
                 hops.put(p.connectsToGridId, next);
                 queue.add(p.connectsToGridId);
@@ -200,19 +204,19 @@ final class ChunkPaint {
     }
 
     /** The lens texture of a chunk (WALK and SEEN only); null while it waits its turn to be built. */
-    Tex tex(ChunkNavData c, Lens lens) {
-        Key key = new Key(c.gridId, lens);
+    Tex tex(NavChunk c, Lens lens) {
+        Key key = new Key(c.gridId(), lens);
         Entry e = texs.get(key);
-        if (e != null && e.stamp == c.lastUpdated) return e.tex;
+        if (e != null && e.stamp == c.lastUpdated()) return e.tex;
         if (builds >= BUILDS_PER_FRAME) return e == null ? null : e.tex;
         builds++;
         Tex tex = build(c, lens);
-        Entry old = texs.put(key, new Entry(c.lastUpdated, tex));
+        Entry old = texs.put(key, new Entry(c.lastUpdated(), tex));
         if (old != null) old.tex.dispose();
         return tex;
     }
 
-    private static Tex build(ChunkNavData c, Lens lens) {
+    private static Tex build(NavChunk c, Lens lens) {
         int n = CHUNK_SIZE;
         int[] px = new int[n * n * 4];
         for (int y = 0; y < n; y++) {

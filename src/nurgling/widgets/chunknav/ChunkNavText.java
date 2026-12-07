@@ -2,7 +2,7 @@ package nurgling.widgets.chunknav;
 
 import haven.*;
 import nurgling.i18n.L10n;
-import nurgling.navigation.ChunkNavData;
+import nurgling.navigation.NavChunk;
 import nurgling.navigation.ChunkPortal;
 import nurgling.styles.UIFont;
 import nurgling.styles.UITheme;
@@ -97,14 +97,16 @@ final class ChunkNavText {
         return get("chunknav.age.days", h / 24);
     }
 
-    static String layer(ChunkNavData c) {
-        return c.layer == null ? "outside" : c.layer;
+    static String layer(NavChunk c) {
+        return c.layer() == null ? "outside" : c.layer();
     }
 
     /** Where a linked portal leads, in words. */
     static String destination(ChunkNavModel m, ChunkPortal p) {
         if (p.connectsToGridId == -1) return get("chunknav.portal.unlinked");
-        ChunkNavData to = m == null ? null : m.byId.get(p.connectsToGridId);
+        if (p.missing) return get("chunknav.portal.missing");
+        if (!p.usable()) return get("chunknav.portal.failing", p.failures);
+        NavChunk to = m == null ? null : m.byId.get(p.connectsToGridId);
         if (to == null) return get("chunknav.portal.to_missing");
         return get("chunknav.portal.to", m.placeName(to));
     }

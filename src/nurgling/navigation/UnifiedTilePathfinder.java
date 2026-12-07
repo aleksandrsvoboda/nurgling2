@@ -30,7 +30,7 @@ public class UnifiedTilePathfinder {
     private static final float INF = Float.POSITIVE_INFINITY;
     private static final int[][] DIRS = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}, {-1, -1}, {-1, 1}, {1, -1}, {1, 1}};
 
-    private final ChunkNavGraph graph;
+    private final NavGraph graph;
 
     // Chunks where portal traversal has failed - avoid using portals on these chunks
     private Set<Long> excludedPortalChunks = Collections.emptySet();
@@ -39,7 +39,7 @@ public class UnifiedTilePathfinder {
     public int lastPops;
     public long lastNanos;
 
-    public UnifiedTilePathfinder(ChunkNavGraph graph) {
+    public UnifiedTilePathfinder(NavGraph graph) {
         this.graph = graph;
     }
 
@@ -85,7 +85,7 @@ public class UnifiedTilePathfinder {
 
     /** One search: layout, heuristic data and per-chunk node arrays, all thrown away afterwards. */
     private final class Search {
-        final ChunkLayout layout = new ChunkLayout(graph);
+        final ChunkLayout layout = graph.layout();
         final List<AreaGoalSet> goals;
         final float[][] g = new float[layout.size()][];
         final int[][] parent = new int[layout.size()][];
@@ -144,14 +144,14 @@ public class UnifiedTilePathfinder {
             List<List<float[]>> back = new ArrayList<>(nc);   // into comp: {fromComp, cost}
             for (int i = 0; i < nc; i++) back.add(new ArrayList<>());
             for (int ci = 0; ci < layout.size(); ci++) {
-                ChunkNavData c = layout.chunks[ci];
-                for (ChunkPortal p : c.portals) {
-                    if (p.connectsToGridId == -1) continue;
+                NavChunk c = layout.chunks[ci];
+                for (ChunkPortal p : c.portals()) {
+                    if (!p.usable()) continue;
                     int di = layout.indexOf(p.connectsToGridId);
                     if (di < 0) continue;
                     int from = layout.comp[ci], to = layout.comp[di];
                     if (from == to) continue;
-                    float w = Objects.equals(c.layer, layout.chunks[di].layer) ? EDGE_COST : PORTAL_TRAVERSAL_COST;
+                    float w = Objects.equals(c.layer(), layout.chunks[di].layer()) ? EDGE_COST : PORTAL_TRAVERSAL_COST;
                     back.get(to).add(new float[] {from, w});
                 }
             }
@@ -228,11 +228,11 @@ public class UnifiedTilePathfinder {
                 flags[ci][t] |= 1;
                 if ((++pops & 1023) == 0 && Thread.currentThread().isInterrupted()) return null;
 
-                ChunkNavData chunk = layout.chunks[ci];
+                NavChunk chunk = layout.chunks[ci];
                 int x = t % CHUNK_SIZE, y = t / CHUNK_SIZE;
                 for (int k = 0; k < goals.size(); k++) {
                     AreaGoalSet set = goals.get(k);
-                    if (set != null && set.contains(chunk.gridId, x, y)) return reconstruct(node, k);
+                    if (set != null && set.contains(chunk.gridId(), x, y)) return reconstruct(node, k);
                 }
 
                 float gc = g[ci][t];
@@ -254,7 +254,7 @@ public class UnifiedTilePathfinder {
                         float ex = x - pe.ex, ey = y - pe.ey;
                         cost = (float) Math.sqrt(ex * ex + ey * ey);
                     } else {
-                        cost = Objects.equals(chunk.layer, layout.chunks[pe.destIdx].layer) ? EDGE_COST : PORTAL_TRAVERSAL_COST;
+                        cost = Objects.equals(chunk.layer(), layout.chunks[pe.destIdx].layer()) ? EDGE_COST : PORTAL_TRAVERSAL_COST;
                     }
                     relax(pe.destIdx, pe.ex, pe.ey, gc + cost, node, true);
                 }
@@ -263,12 +263,12 @@ public class UnifiedTilePathfinder {
         }
 
         /** A step off the chunk's edge: into the neighbour on that side, or through a corner into the diagonal one. */
-        private void crossChunk(ChunkNavData from, int nx, int ny, float gc, int node) {
+        private void crossChunk(NavChunk from, int nx, int ny, float gc, int node) {
             long[] t = crossTile(graph, from, nx, ny);
             if (t == null) return;
             int ni = layout.indexOf(t[0]);
             if (ni < 0) return;
-            ChunkNavData to = layout.chunks[ni];
+            NavChunk to = layout.chunks[ni];
             if (!ChunkLayout.walkable(from, to)) return;
             if (AreaGoalSet.isTileWalkable(to, (int) t[1], (int) t[2])) relax(ni, (int) t[1], (int) t[2], gc + EDGE_COST + cartCost(to, (int) t[1], (int) t[2]), node, false);
         }
@@ -280,7 +280,7 @@ public class UnifiedTilePathfinder {
          * blocked on one side only, or in the tile itself (a gate post, a wall alongside) is tight
          * ({@link #CART_TIGHT_COST}); nothing blocked around it is open (free).
          */
-        private float cartCost(ChunkNavData chunk, int tx, int ty) {
+        private float cartCost(NavChunk chunk, int tx, int ty) {
             if (!cart)
                 return 0f;
             int cx = tx * ChunkNavConfig.CELLS_PER_TILE, cy = ty * ChunkNavConfig.CELLS_PER_TILE;
@@ -303,25 +303,25 @@ public class UnifiedTilePathfinder {
         }
 
         /** A cell that isn't plain walkable ground; cells off this chunk's edge count as open. */
-        private boolean blocked(ChunkNavData chunk, int x, int y) {
+        private boolean blocked(NavChunk chunk, int x, int y) {
             if (x < 0 || y < 0 || x >= ChunkNavConfig.CELLS_PER_EDGE || y >= ChunkNavConfig.CELLS_PER_EDGE)
                 return false;
-            return chunk.walkability[x][y] != 0;
+            return chunk.cells()[x][y] != 0;
         }
 
         private PortalEdge[] portalsOf(int ci) {
             PortalEdge[] res = portals[ci];
             if (res != null) return res;
-            ChunkNavData chunk = layout.chunks[ci];
+            NavChunk chunk = layout.chunks[ci];
             List<PortalEdge> list = new ArrayList<>();
-            if (excludedPortalChunks.isEmpty() || !excludedPortalChunks.contains(chunk.gridId)) {
-                for (ChunkPortal portal : chunk.portals) {
-                    if (portal.localCoord == null || portal.connectsToGridId == -1) continue;
+            if (excludedPortalChunks.isEmpty() || !excludedPortalChunks.contains(chunk.gridId())) {
+                for (ChunkPortal portal : chunk.portals()) {
+                    if (portal.localCoord == null || !portal.usable()) continue;
                     int di = layout.indexOf(portal.connectsToGridId);
                     if (di < 0) continue;
-                    ChunkNavData dest = layout.chunks[di];
-                    if (!isPortalTargetLayerValid(portal.type, dest.layer)) continue;
-                    Coord exit = findPortalExitCoord(dest, portal, chunk.gridId);
+                    NavChunk dest = layout.chunks[di];
+                    if (!isPortalTargetLayerValid(portal.type, dest.layer())) continue;
+                    Coord exit = findPortalExitCoord(dest, portal, chunk.gridId());
                     if (exit == null || exit.x < 0 || exit.x >= CHUNK_SIZE || exit.y < 0 || exit.y >= CHUNK_SIZE) continue;
                     int prox = ChunkPortal.isBuildingExterior(portal.gobName) ? 6 : 2;
                     list.add(new PortalEdge(portal.localCoord.x, portal.localCoord.y, prox, di, exit.x, exit.y));
@@ -338,7 +338,7 @@ public class UnifiedTilePathfinder {
             int node = goalNode;
             while (node != -1) {
                 int ci = node / TILES, t = node % TILES;
-                rev.add(new TileNode(layout.chunks[ci].gridId, new Coord(t % CHUNK_SIZE, t / CHUNK_SIZE), (flags[ci][t] & 2) != 0));
+                rev.add(new TileNode(layout.chunks[ci].gridId(), new Coord(t % CHUNK_SIZE, t / CHUNK_SIZE), (flags[ci][t] & 2) != 0));
                 node = parent[ci][t];
             }
             Collections.reverse(rev);
@@ -354,7 +354,7 @@ public class UnifiedTilePathfinder {
      * not known. A corner step reaches the diagonal chunk through either side neighbour. (Before 2026-11 a corner
      * step with no horizontal neighbour fell back to the vertical one at the wrong x: a 99-tile jump for 1.5.)
      */
-    static long[] crossTile(ChunkNavGraph graph, ChunkNavData from, int nx, int ny) {
+    static long[] crossTile(NavGraph graph, NavChunk from, int nx, int ny) {
         int sx = nx < 0 ? -1 : nx >= CHUNK_SIZE ? 1 : 0;
         int sy = ny < 0 ? -1 : ny >= CHUNK_SIZE ? 1 : 0;
         if (sx == 0 && sy == 0) return null;
@@ -372,12 +372,12 @@ public class UnifiedTilePathfinder {
         return id == -1 ? null : new long[] {id, x, y};
     }
 
-    private static long horizontal(ChunkNavData c, int sx) {
-        return c == null ? -1 : (sx < 0 ? c.neighborWest : c.neighborEast);
+    private static long horizontal(NavChunk c, int sx) {
+        return c == null ? -1 : (sx < 0 ? c.neighborWest() : c.neighborEast());
     }
 
-    private static long vertical(ChunkNavData c, int sy) {
-        return c == null ? -1 : (sy < 0 ? c.neighborNorth : c.neighborSouth);
+    private static long vertical(NavChunk c, int sy) {
+        return c == null ? -1 : (sy < 0 ? c.neighborNorth() : c.neighborSouth());
     }
 
     private static final class PortalEdge {
@@ -439,7 +439,7 @@ public class UnifiedTilePathfinder {
      * @param worldTileOrigin The chunk's world tile origin
      * @return World coordinate of a walkable cell's center, or tile center if no cell info
      */
-    public static haven.Coord2d findWalkableCellWorldCoord(ChunkNavData chunk, int tileX, int tileY, haven.Coord worldTileOrigin) {
+    public static haven.Coord2d findWalkableCellWorldCoord(NavChunk chunk, int tileX, int tileY, haven.Coord worldTileOrigin) {
         if (chunk == null || worldTileOrigin == null) {
             // Fallback to tile center
             haven.Coord worldTile = worldTileOrigin != null ? worldTileOrigin.add(tileX, tileY) : new haven.Coord(tileX, tileY);
@@ -455,12 +455,13 @@ public class UnifiedTilePathfinder {
         int bestScore = -1;
 
         int[][] cellOffsets = {{0, 0}, {1, 0}, {0, 1}, {1, 1}};
+        byte[][] w = chunk.cells();
 
         for (int[] offset : cellOffsets) {
             int cx = cellX + offset[0];
             int cy = cellY + offset[1];
             if (cx >= 0 && cx < CELLS_PER_EDGE && cy >= 0 && cy < CELLS_PER_EDGE) {
-                if (chunk.walkability[cx][cy] == 0) {
+                if (w[cx][cy] == 0) {
                     // Count how many of the 8 neighbors are also walkable (higher = safer)
                     int score = 0;
                     for (int dx = -1; dx <= 1; dx++) {
@@ -469,7 +470,7 @@ public class UnifiedTilePathfinder {
                             int nx = cx + dx;
                             int ny = cy + dy;
                             if (nx >= 0 && nx < CELLS_PER_EDGE && ny >= 0 && ny < CELLS_PER_EDGE) {
-                                if (chunk.walkability[nx][ny] == 0) {
+                                if (w[nx][ny] == 0) {
                                     score++;
                                 }
                             }
@@ -497,7 +498,7 @@ public class UnifiedTilePathfinder {
     }
 
 
-    private Coord findPortalExitCoord(ChunkNavData destChunk, ChunkPortal entryPortal, long sourceChunkId) {
+    private Coord findPortalExitCoord(NavChunk destChunk, ChunkPortal entryPortal, long sourceChunkId) {
         // BEST: Use stored exit coordinate if available (recorded during traversal)
         // This handles all cases including multiple identical portals (e.g., 2 mineholes to same mine)
         if (entryPortal.exitLocalCoord != null) {
@@ -509,7 +510,7 @@ public class UnifiedTilePathfinder {
         // Requires: matching portal type AND connects back to our source chunk
         Coord bestExitCoord = null;
 
-        for (ChunkPortal portal : destChunk.portals) {
+        for (ChunkPortal portal : destChunk.portals()) {
             if (portal.localCoord == null) continue;
 
             // Must connect back to the chunk we came from
@@ -562,7 +563,7 @@ public class UnifiedTilePathfinder {
      * Find a walkable tile near the given coordinate.
      * Coordinates are in tile space (0-99).
      */
-    private Coord findWalkableTileNear(ChunkNavData chunk, Coord target) {
+    private Coord findWalkableTileNear(NavChunk chunk, Coord target) {
         // Check the target itself first
         if (target.x >= 0 && target.x < CHUNK_SIZE &&
             target.y >= 0 && target.y < CHUNK_SIZE &&
@@ -647,15 +648,15 @@ public class UnifiedTilePathfinder {
         /**
          * Convert this path to ChunkPath segments for the executor.
          */
-        public void populateChunkPath(ChunkPath chunkPath, ChunkNavGraph graph) {
+        public void populateChunkPath(ChunkPath chunkPath, NavGraph graph) {
             if (steps.isEmpty()) return;
 
             long currentChunkId = steps.get(0).chunkId;
-            ChunkNavData currentChunk = graph.getChunk(currentChunkId);
+            NavChunk currentChunk = graph.getChunk(currentChunkId);
             ChunkPath.PathSegment currentSegment = null;
 
             if (currentChunk != null) {
-                currentSegment = new ChunkPath.PathSegment(currentChunkId, currentChunk.worldTileOrigin);
+                currentSegment = new ChunkPath.PathSegment(currentChunkId, currentChunk.worldTileOrigin());
             }
 
             for (TileNode step : steps) {
@@ -671,7 +672,7 @@ public class UnifiedTilePathfinder {
                     currentChunkId = step.chunkId;
                     currentChunk = graph.getChunk(currentChunkId);
                     if (currentChunk != null) {
-                        currentSegment = new ChunkPath.PathSegment(currentChunkId, currentChunk.worldTileOrigin);
+                        currentSegment = new ChunkPath.PathSegment(currentChunkId, currentChunk.worldTileOrigin());
                     } else {
                         currentSegment = null;
                     }
@@ -681,7 +682,7 @@ public class UnifiedTilePathfinder {
                     // Use cell-level coordinate to target a walkable cell within the tile
                     // This prevents targeting blocked parts of partially-walkable tiles
                     haven.Coord2d cellWorldCoord = findWalkableCellWorldCoord(
-                        currentChunk, step.localCoord.x, step.localCoord.y, currentChunk.worldTileOrigin);
+                        currentChunk, step.localCoord.x, step.localCoord.y, currentChunk.worldTileOrigin());
                     currentSegment.steps.add(new ChunkPath.TileStep(step.localCoord, cellWorldCoord));
                 }
             }

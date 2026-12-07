@@ -55,7 +55,7 @@ public class ChunkNavIntraPathfinder {
      * @param chunk    The chunk data containing walkability grid
      * @return IntraPath with the path if reachable, or empty path if not
      */
-    public static IntraPath findPath(Coord fromTile, Coord toTile, ChunkNavData chunk) {
+    public static IntraPath findPath(Coord fromTile, Coord toTile, NavChunk chunk) {
         if (chunk == null) {
             return new IntraPath(Collections.emptyList(), false, Float.MAX_VALUE);
         }
@@ -88,7 +88,7 @@ public class ChunkNavIntraPathfinder {
     /**
      * A* pathfinding on the 200x200 cell grid (half-tile resolution).
      */
-    private static IntraPath aStarPath(Coord fromCell, Coord toCell, ChunkNavData chunk) {
+    private static IntraPath aStarPath(Coord fromCell, Coord toCell, NavChunk chunk) {
         PriorityQueue<Node> openSet = new PriorityQueue<>(Comparator.comparingDouble(n -> n.f));
         Map<Coord, Node> allNodes = new HashMap<>();
         Set<Coord> closedSet = new HashSet<>();
@@ -143,7 +143,7 @@ public class ChunkNavIntraPathfinder {
      * Try to expand to a neighboring cell.
      */
     private static void expandNeighbor(Node current, int dx, int dy, float baseCost,
-                                       Coord toCell, ChunkNavData chunk,
+                                       Coord toCell, NavChunk chunk,
                                        PriorityQueue<Node> openSet, Map<Coord, Node> allNodes,
                                        Set<Coord> closedSet) {
         Coord neighborPos = new Coord(current.pos.x + dx, current.pos.y + dy);

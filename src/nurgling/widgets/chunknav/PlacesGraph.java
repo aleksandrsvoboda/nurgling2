@@ -1,7 +1,7 @@
 package nurgling.widgets.chunknav;
 
 import haven.*;
-import nurgling.navigation.ChunkNavData;
+import nurgling.navigation.NavChunk;
 import nurgling.navigation.ChunkPortal;
 import nurgling.styles.UITheme;
 
@@ -74,9 +74,9 @@ final class PlacesGraph extends Widget {
         Map<ChunkNavModel.Place, Map<ChunkNavModel.Place, Set<String>>> adj = new LinkedHashMap<>();
         Map<ChunkNavModel.Place, Integer> unlinked = new HashMap<>();
         for (ChunkNavModel.Place p : places) adj.put(p, new LinkedHashMap<>());
-        for (ChunkNavData c : m.chunks) {
+        for (NavChunk c : m.chunks) {
             ChunkNavModel.Place from = m.placeOf(c);
-            for (ChunkPortal portal : c.portals) {
+            for (ChunkPortal portal : c.portals()) {
                 if (portal.connectsToGridId == -1) {
                     unlinked.merge(from, 1, Integer::sum);
                     continue;

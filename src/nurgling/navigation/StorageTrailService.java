@@ -403,7 +403,7 @@ public class StorageTrailService {
      * Walk the cached path from the segment the player is standing in, converting tile
      * steps to world coordinates against the <em>live</em> grid origin.
      *
-     * The stored ChunkNavData.worldTileOrigin is deliberately not persisted - it is
+     * The stored NavChunk.worldTileOrigin() is deliberately not persisted - it is
      * session-local and stale values cause exactly the kind of silently-wrong geometry an
      * on-screen trail would make very visible - so origins are looked up fresh here, the
      * same way ChunkNavExecutor does while walking.
@@ -495,12 +495,12 @@ public class StorageTrailService {
         ChunkNavManager nav = mv.getChunkNavManager();
         if (nav == null)
             return null;
-        ChunkNavData chunk = nav.getGraph().getChunk(seg.gridId);
-        if (chunk == null || chunk.portals.isEmpty())
+        NavChunk chunk = nav.getGraph().getChunk(seg.gridId);
+        if (chunk == null || chunk.portals().isEmpty())
             return null;
 
         ChunkPortal best = null;
-        for (ChunkPortal p : chunk.portals) {
+        for (ChunkPortal p : chunk.portals()) {
             if (p.localCoord == null)
                 continue;
             if (nextGridId != -1 && p.connectsToGridId == nextGridId) {
@@ -512,7 +512,7 @@ public class StorageTrailService {
             // No recorded destination match - take the portal nearest where the walk ends.
             Coord end = seg.steps.get(seg.steps.size() - 1).localCoord;
             double bestDist = Double.MAX_VALUE;
-            for (ChunkPortal p : chunk.portals) {
+            for (ChunkPortal p : chunk.portals()) {
                 if (p.localCoord == null)
                     continue;
                 double d = p.localCoord.dist(end);

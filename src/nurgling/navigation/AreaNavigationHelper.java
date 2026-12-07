@@ -115,7 +115,7 @@ public class AreaNavigationHelper {
         MCache.Grid grid = gui.map.glob.map.findGrid(last.gridId);
         if (grid == null) return step.worldCoord;
         ChunkNavManager nav = ((NMapView) gui.map).getChunkNavManager();
-        ChunkNavData chunk = nav.getGraph().getChunk(last.gridId);
+        NavChunk chunk = nav.getGraph().getChunk(last.gridId);
         return UnifiedTilePathfinder.findWalkableCellWorldCoord(chunk, step.localCoord.x, step.localCoord.y, grid.ul);
     }
 

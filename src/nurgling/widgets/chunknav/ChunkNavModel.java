@@ -2,7 +2,7 @@ package nurgling.widgets.chunknav;
 
 import haven.Coord;
 import haven.MapFile;
-import nurgling.navigation.ChunkNavData;
+import nurgling.navigation.NavChunk;
 import nurgling.navigation.ChunkNavManager;
 import nurgling.minelevel.MineLevelStore;
 import nurgling.navigation.ChunkPortal;
@@ -15,13 +15,13 @@ import java.util.*;
  * Built off the UI thread; immutable once built.
  */
 final class ChunkNavModel {
-    final List<ChunkNavData> chunks;
-    final Map<Long, ChunkNavData> byId;
+    final List<NavChunk> chunks;
+    final Map<Long, NavChunk> byId;
     /** gridId -> where the map file has that grid; only placed chunks. */
     final Map<Long, MapFile.GridInfo> where;
     /** segment id -> grid coordinate in the segment -> chunk. */
-    final Map<Long, Map<Coord, ChunkNavData>> bySeg;
-    final List<ChunkNavData> unplaced;
+    final Map<Long, Map<Coord, NavChunk>> bySeg;
+    final List<NavChunk> unplaced;
     /** Hops from the player's chunk to each chunk the planner can reach; null when the player's chunk isn't recorded. */
     final Map<Long, Integer> hops;
     final int portals, linkedPortals;
@@ -37,28 +37,28 @@ final class ChunkNavModel {
         final long seg;
         final Kind kind;
         final Integer level;
-        final List<ChunkNavData> chunks = new ArrayList<>();
+        final List<NavChunk> chunks = new ArrayList<>();
         String name;
         Place(long seg, Kind kind, Integer level) {this.seg = seg; this.kind = kind; this.level = level;}
     }
 
-    private ChunkNavModel(List<ChunkNavData> chunks, Map<Long, MapFile.GridInfo> where, Map<Long, Integer> hops,
+    private ChunkNavModel(List<NavChunk> chunks, Map<Long, MapFile.GridInfo> where, Map<Long, Integer> hops,
                           MineLevelStore mines) {
         this.chunks = chunks;
         this.where = where;
         this.hops = hops;
-        Map<Long, ChunkNavData> byId = new HashMap<>(chunks.size() * 2);
-        Map<Long, Map<Coord, ChunkNavData>> bySeg = new HashMap<>();
-        List<ChunkNavData> unplaced = new ArrayList<>();
+        Map<Long, NavChunk> byId = new HashMap<>(chunks.size() * 2);
+        Map<Long, Map<Coord, NavChunk>> bySeg = new HashMap<>();
+        List<NavChunk> unplaced = new ArrayList<>();
         int portals = 0, linked = 0;
-        for (ChunkNavData c : chunks) {
-            byId.put(c.gridId, c);
-            MapFile.GridInfo info = where.get(c.gridId);
+        for (NavChunk c : chunks) {
+            byId.put(c.gridId(), c);
+            MapFile.GridInfo info = where.get(c.gridId());
             if (info == null)
                 unplaced.add(c);
             else
                 bySeg.computeIfAbsent(info.seg, k -> new HashMap<>()).put(info.sc, c);
-            for (ChunkPortal p : c.portals) {
+            for (ChunkPortal p : c.portals()) {
                 portals++;
                 if (p.connectsToGridId != -1) linked++;
             }
@@ -77,16 +77,16 @@ final class ChunkNavModel {
     static final ChunkNavModel EMPTY = new ChunkNavModel(Collections.emptyList(), Collections.emptyMap(), null, null);
 
     private List<Place> buildPlaces(MineLevelStore mines) {
-        for (Map.Entry<Long, Map<Coord, ChunkNavData>> e : bySeg.entrySet()) {
+        for (Map.Entry<Long, Map<Coord, NavChunk>> e : bySeg.entrySet()) {
             Kind kind = Kind.SURFACE;
             Integer level = null;
-            for (ChunkNavData c : e.getValue().values()) {
+            for (NavChunk c : e.getValue().values()) {
                 String layer = ChunkNavText.layer(c);
                 if (layer.equals("cellar")) {kind = Kind.CELLAR; break;}
                 if (layer.equals("inside")) {kind = Kind.INTERIOR; break;}
-                if (mines != null && mines.has(c.gridId)) {
+                if (mines != null && mines.has(c.gridId())) {
                     kind = Kind.MINE;
-                    Integer l = mines.level(c.gridId);
+                    Integer l = mines.level(c.gridId());
                     if (l != null) level = l;
                 }
             }
@@ -133,25 +133,25 @@ final class ChunkNavModel {
     /** A linked portal in another place that leads into this one. */
     private ChunkPortal entrance(Place p) {
         Set<Long> ids = new HashSet<>();
-        for (ChunkNavData c : p.chunks) ids.add(c.gridId);
-        for (ChunkNavData c : chunks) {
-            if (ids.contains(c.gridId)) continue;
-            for (ChunkPortal portal : c.portals)
+        for (NavChunk c : p.chunks) ids.add(c.gridId());
+        for (NavChunk c : chunks) {
+            if (ids.contains(c.gridId())) continue;
+            for (ChunkPortal portal : c.portals())
                 if (ids.contains(portal.connectsToGridId)) return portal;
         }
         return null;
     }
 
-    private ChunkNavData sourceOf(ChunkPortal portal) {
-        for (ChunkNavData c : chunks)
-            if (c.portals.contains(portal)) return c;
+    private NavChunk sourceOf(ChunkPortal portal) {
+        for (NavChunk c : chunks)
+            if (c.portals().contains(portal)) return c;
         return null;
     }
 
     /** The place a chunk belongs to (the unplaced pseudo-place for chunks not on the map). */
-    Place placeOf(ChunkNavData c) {
+    Place placeOf(NavChunk c) {
         if (c == null) return null;
-        MapFile.GridInfo info = where.get(c.gridId);
+        MapFile.GridInfo info = where.get(c.gridId());
         Place p = info == null ? null : placeOfSeg.get(info.seg);
         return p == null ? unplacedPlace : p;
     }
@@ -160,7 +160,7 @@ final class ChunkNavModel {
         return placeOfSeg.get(seg);
     }
 
-    String placeName(ChunkNavData c) {
+    String placeName(NavChunk c) {
         Place p = placeOf(c);
         return p == null || p.name == null ? "?" : p.name;
     }
@@ -169,11 +169,11 @@ final class ChunkNavModel {
      * Cheap fingerprint of the graph, polled on the UI thread to see whether a rebuild is needed: it moves when a
      * chunk is added, removed or re-recorded, or a portal is added or linked.
      */
-    static long signature(Collection<ChunkNavData> chunks) {
+    static long signature(Collection<? extends NavChunk> chunks) {
         long sig = chunks.size();
-        for (ChunkNavData c : chunks) {
-            long h = c.gridId * 31 + c.lastUpdated;
-            for (ChunkPortal p : c.portals)
+        for (NavChunk c : chunks) {
+            long h = c.gridId() * 31 + c.lastUpdated();
+            for (ChunkPortal p : c.portals())
                 h = h * 17 + (p.connectsToGridId == -1 ? 1 : p.connectsToGridId);
             sig += h * 0x9E3779B97F4A7C15L;
         }
@@ -186,15 +186,15 @@ final class ChunkNavModel {
      */
     static ChunkNavModel build(ChunkNavManager mgr, MapFile file, MineLevelStore mines, long playerChunk,
                                Map<Long, MapFile.GridInfo> known, boolean full) {
-        List<ChunkNavData> chunks = new ArrayList<>(mgr.getGraph().getAllChunks());
+        List<NavChunk> chunks = new ArrayList<>(mgr.getGraph().getAllChunks());
         Map<Long, MapFile.GridInfo> where = new HashMap<>(chunks.size() * 2);
         List<Long> resolve = new ArrayList<>();
-        for (ChunkNavData c : chunks) {
-            MapFile.GridInfo info = full ? null : known.get(c.gridId);
+        for (NavChunk c : chunks) {
+            MapFile.GridInfo info = full ? null : known.get(c.gridId());
             if (info != null)
-                where.put(c.gridId, info);
+                where.put(c.gridId(), info);
             else
-                resolve.add(c.gridId);
+                resolve.add(c.gridId());
         }
         if (file != null && !resolve.isEmpty()) {
             file.lock.readLock().lock();
@@ -212,8 +212,8 @@ final class ChunkNavModel {
                 file.lock.readLock().unlock();
             }
         }
-        Map<Long, ChunkNavData> ids = new HashMap<>(chunks.size() * 2);
-        for (ChunkNavData c : chunks) ids.put(c.gridId, c);
+        Map<Long, NavChunk> ids = new HashMap<>(chunks.size() * 2);
+        for (NavChunk c : chunks) ids.put(c.gridId(), c);
         return new ChunkNavModel(chunks, where, ChunkPaint.reach(ids, playerChunk), mines);
     }
 
@@ -223,8 +223,8 @@ final class ChunkNavModel {
     }
 
     /** The chunk at a grid spot of a segment, or null. */
-    ChunkNavData chunkAt(long seg, Coord sc) {
-        Map<Coord, ChunkNavData> g = bySeg.get(seg);
+    NavChunk chunkAt(long seg, Coord sc) {
+        Map<Coord, NavChunk> g = bySeg.get(seg);
         return g == null ? null : g.get(sc);
     }
 }

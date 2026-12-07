@@ -36,19 +36,19 @@ public final class AreaGoalSet {
      * Goal for an area given as its per-grid pieces (local tile bounds, br exclusive). Grids that are not recorded
      * contribute nothing; an area none of whose grids are recorded gives an empty set.
      */
-    public static AreaGoalSet ofArea(ChunkNavGraph graph, Map<Long, Area> pieces) {
+    public static AreaGoalSet ofArea(NavGraph graph, Map<Long, Area> pieces) {
         AreaGoalSet set = new AreaGoalSet();
         if (pieces == null) return set;
         for (Map.Entry<Long, Area> e : pieces.entrySet()) {
             Area a = e.getValue();
-            ChunkNavData chunk = graph.getChunk(e.getKey());
+            NavChunk chunk = graph.getChunk(e.getKey());
             if (a == null || chunk == null) continue;
             int x0 = Math.max(0, a.ul.x), y0 = Math.max(0, a.ul.y);
             int x1 = Math.min(CHUNK_SIZE, a.br.x), y1 = Math.min(CHUNK_SIZE, a.br.y);
             for (int x = x0; x < x1; x++) {
                 for (int y = y0; y < y1; y++) {
                     if (isTileWalkable(chunk, x, y))
-                        set.add(chunk.gridId, x, y);
+                        set.add(chunk.gridId(), x, y);
                     // The ring: only tiles on the piece's border can have outside neighbours.
                     if (x > x0 && x < x1 - 1 && y > y0 && y < y1 - 1) continue;
                     for (int dx = -1; dx <= 1; dx++) {
@@ -59,7 +59,7 @@ public final class AreaGoalSet {
                             long gid = t[0];
                             int tx = (int) t[1], ty = (int) t[2];
                             if (inside(pieces, gid, tx, ty)) continue;
-                            ChunkNavData tc = graph.getChunk(gid);
+                            NavChunk tc = graph.getChunk(gid);
                             if (tc != null && isTileWalkable(tc, tx, ty))
                                 set.add(gid, tx, ty);
                         }
@@ -76,11 +76,11 @@ public final class AreaGoalSet {
     }
 
     /** (gridId, x, y) of a tile just outside a chunk, following its neighbour links; null if unknown. */
-    static long[] resolve(ChunkNavGraph graph, ChunkNavData chunk, int x, int y) {
-        if (x >= 0 && x < CHUNK_SIZE && y >= 0 && y < CHUNK_SIZE) return new long[] {chunk.gridId, x, y};
+    static long[] resolve(NavGraph graph, NavChunk chunk, int x, int y) {
+        if (x >= 0 && x < CHUNK_SIZE && y >= 0 && y < CHUNK_SIZE) return new long[] {chunk.gridId(), x, y};
         long[] t = UnifiedTilePathfinder.crossTile(graph, chunk, x, y);
         if (t == null) return null;
-        ChunkNavData end = graph.getChunk(t[0]);
+        NavChunk end = graph.getChunk(t[0]);
         if (end == null || !ChunkLayout.walkable(chunk, end)) return null;
         return t;
     }
@@ -111,9 +111,9 @@ public final class AreaGoalSet {
         return tiles.keySet();
     }
 
-    public static boolean isTileWalkable(ChunkNavData chunk, int tileX, int tileY) {
+    public static boolean isTileWalkable(NavChunk chunk, int tileX, int tileY) {
         int cx = tileX * ChunkNavConfig.CELLS_PER_TILE, cy = tileY * ChunkNavConfig.CELLS_PER_TILE;
-        byte[][] w = chunk.walkability;
+        byte[][] w = chunk.cells();
         return w[cx][cy] == 0 || w[cx + 1][cy] == 0 || w[cx][cy + 1] == 0 || w[cx + 1][cy + 1] == 0;
     }
 }

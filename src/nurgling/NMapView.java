@@ -23,7 +23,7 @@ import nurgling.contextmenu.NGobContextMenu;
 import nurgling.widgets.options.QuickActions;
 import nurgling.overlays.*;
 import nurgling.overlays.map.*;
-import nurgling.navigation.ChunkNavData;
+import nurgling.navigation.NavChunk;
 import nurgling.navigation.ChunkNavManager;
 import nurgling.navigation.ChunkPortal;
 import nurgling.navigation.MilestoneTracker;
@@ -871,10 +871,10 @@ public class NMapView extends MapView implements Widget.CursorQuery.Handler
             for (MCache.Grid grid : mcache.grids.values()) {
                 if (grid == null || grid.ul == null) continue;
 
-                ChunkNavData chunk = manager.getGraph().getChunk(grid.id);
+                NavChunk chunk = manager.getGraph().getChunk(grid.id);
                 if (chunk == null) continue;
 
-                for (ChunkPortal portal : chunk.portals) {
+                for (ChunkPortal portal : chunk.portals()) {
                     if (portal.localCoord == null) continue;
 
                     // Convert local tile coord to world coord
@@ -1427,7 +1427,7 @@ public class NMapView extends MapView implements Widget.CursorQuery.Handler
         // Tick chunk navigation system for recording
         try(nurgling.diagnostics.MovementTrace.Stage movementStage = nurgling.diagnostics.MovementTrace.stage(ui, "navigation-trackers")) {
             if (chunkNavManager != null) {
-                chunkNavManager.tick();
+                chunkNavManager.uiTick(ui != null && ui.gui instanceof NGameUI ? (NGameUI) ui.gui : null);
             }
             milestoneTracker.tick();
         }
@@ -1652,6 +1652,8 @@ public class NMapView extends MapView implements Widget.CursorQuery.Handler
                 ui.gui.forageRecorder.noteMapClick(args);
             if(ui.gui != null && ui.gui.pileWatch != null)
                 ui.gui.pileWatch.noteMapClick(args);
+            if(chunkNavManager != null && ui.gui instanceof NGameUI)
+                chunkNavManager.noteMapClick((NGameUI) ui.gui, args);
         }
         super.wdgmsg(msg, args);
     }

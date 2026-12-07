@@ -5,7 +5,7 @@ import nurgling.NGameUI;
 import nurgling.NMapView;
 import nurgling.NWindowDeco;
 import nurgling.minelevel.MineLevelStore;
-import nurgling.navigation.ChunkNavData;
+import nurgling.navigation.NavChunk;
 import nurgling.navigation.ChunkNavManager;
 import nurgling.navigation.ChunkPortal;
 import nurgling.styles.UITheme;
@@ -156,7 +156,7 @@ public class ChunkNavWindow extends Window {
         return selected;
     }
 
-    ChunkNavData selectedChunk() {
+    NavChunk selectedChunk() {
         ChunkNavModel m = model;
         return m == null || selected == -1 ? null : m.byId.get(selected);
     }
@@ -208,7 +208,7 @@ public class ChunkNavWindow extends Window {
     /** The place you are standing in, when your chunk is recorded. */
     ChunkNavModel.Place playerPlace() {
         ChunkNavModel m = model;
-        ChunkNavData c = m == null ? null : m.byId.get(playerChunk);
+        NavChunk c = m == null ? null : m.byId.get(playerChunk);
         return c == null ? null : m.placeOf(c);
     }
 
@@ -392,6 +392,9 @@ public class ChunkNavWindow extends Window {
             } else {
                 long ago = Math.round(Utils.rtime() - builtAt);
                 s = ChunkNavText.get("chunknav.status.live", m.chunks.size(), m.portals, m.linkedPortals, ago);
+                ChunkNavManager mgr = manager();
+                if (mgr != null)
+                    s = ChunkNavText.get(mgr.isNewMap() ? "chunknav.status.map_new" : "chunknav.status.map_classic") + " · " + s;
             }
             int x = 0;
             if (problem == null && m != null) {
