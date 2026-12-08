@@ -28,6 +28,7 @@ import nurgling.tasks.NTask;
 import nurgling.tasks.WaitFreeHand;
 import nurgling.tasks.WindowIsClosed;
 import nurgling.tools.Finder;
+import nurgling.tools.KeptItems;
 import nurgling.tools.NAlias;
 import nurgling.tools.NParser;
 import nurgling.tools.StackSupporter;
@@ -463,6 +464,7 @@ public class Leveler implements Action
         ArrayList<WItem> out = new ArrayList<>();
         for (Widget w = gui.getInventory().child; w != null; w = w.next) {
             if (w instanceof WItem && ((WItem) w).item instanceof NGItem
+                    && !KeptItems.isKept((WItem) w) && KeptItems.keptInStack(((WItem) w).item) == 0
                     && NParser.checkName(((NGItem) ((WItem) w).item).name(), SOIL)) {
                 out.add((WItem) w);
             }

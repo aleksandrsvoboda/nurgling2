@@ -1,5 +1,6 @@
 package nurgling.tasks;
 
+import nurgling.tools.KeptItems;
 import haven.GItem;
 import haven.WItem;
 import haven.Widget;
@@ -29,6 +30,8 @@ public class WaitAnotherSize extends NTask
         for (Widget widget = inventory.child; widget != null; widget = widget.next) {
             if (widget instanceof WItem) {
                 WItem item = (WItem) widget;
+                if (KeptItems.isKept(item))
+                    continue;
                 if ( ((NGItem) item.item).name() == null) {
                     return false;
                 } else {

@@ -1,5 +1,6 @@
 package nurgling.tasks;
 
+import nurgling.tools.KeptItems;
 import haven.WItem;
 import haven.Widget;
 import nurgling.NGItem;
@@ -33,6 +34,8 @@ public class GetNotStack extends NTask
         for (Widget widget = first; widget != null; widget = widget.next) {
             if (widget instanceof WItem) {
                 WItem item = (WItem) widget;
+                if (KeptItems.isKept(item))
+                    continue;
 
                 if (!NGItem.validateItem(item)) {
                     return true;

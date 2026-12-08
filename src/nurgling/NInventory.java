@@ -1984,6 +1984,9 @@ public class NInventory extends Inventory
                 if (wdg.visible && wdg instanceof NWItem)
                 {
                     NWItem wItem = (NWItem) wdg;
+                    // Kept items stay, and so does a stack holding one: it moves as a whole
+                    if (KeptItems.isKept(wItem) || KeptItems.keptInStack(wItem.item) > 0)
+                        continue;
                     if (item.isSearched)
                     {
                         if (((NGItem) wItem.item).isSearched)

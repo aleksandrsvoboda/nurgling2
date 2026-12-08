@@ -1,5 +1,6 @@
 package nurgling.tasks;
 
+import nurgling.tools.KeptItems;
 import haven.GItem;
 import haven.WItem;
 import haven.Widget;
@@ -51,6 +52,8 @@ public class WaitPlantingMaterialUsed extends NTask
             if (!(widget instanceof WItem))
                 continue;
             WItem item = (WItem) widget;
+            if (KeptItems.isKept(item))
+                continue;
             if (!NGItem.validateItem(item))
                 return -1;
             if (!NParser.checkName(((NGItem) item.item).name(), name))

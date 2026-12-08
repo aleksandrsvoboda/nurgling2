@@ -95,6 +95,8 @@ public class GetItems extends NTask
             for (Widget widget = first; widget != null; widget = widget.next) {
                 if (widget instanceof WItem) {
                     WItem item = (WItem) widget;
+                    if (KeptItems.isKept(item))
+                        continue;
                     if (!NGItem.validateItem(item)) {
                         return true;
                     } else {

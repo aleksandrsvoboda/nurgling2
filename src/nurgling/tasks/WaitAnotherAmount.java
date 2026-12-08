@@ -1,5 +1,6 @@
 package nurgling.tasks;
 
+import nurgling.tools.KeptItems;
 import haven.GItem;
 import haven.WItem;
 import haven.Widget;
@@ -34,6 +35,8 @@ public class WaitAnotherAmount extends NTask
         for (Widget widget = inventory.child; widget != null; widget = widget.next) {
             if (widget instanceof WItem) {
                 WItem item = (WItem) widget;
+                if (KeptItems.isKept(item))
+                    continue;
                 String item_name;
                 if ((item_name = ((NGItem) item.item).name()) == null) {
                     return false;
@@ -41,7 +44,7 @@ public class WaitAnotherAmount extends NTask
                     if (name == null || NParser.checkName(item_name, name)) {
                         GItem.Amount amount;
                         if ((amount = ((NGItem) item.item).getInfo(GItem.Amount.class)) != null) {
-                            count += amount.itemnum();
+                            count += amount.itemnum() - KeptItems.keptInStack(item.item);
                         } else {
                             return false;
                         }

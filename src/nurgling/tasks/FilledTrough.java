@@ -1,5 +1,6 @@
 package nurgling.tasks;
 
+import nurgling.tools.KeptItems;
 import haven.GItem;
 import haven.Gob;
 import haven.WItem;
@@ -33,6 +34,8 @@ public class FilledTrough extends NTask
         for (Widget widget = NUtils.getGameUI().getInventory().child; widget != null; widget = widget.next) {
             if (widget instanceof WItem) {
                 WItem item = (WItem) widget;
+                if (KeptItems.isKept(item))
+                    continue;
                 String item_name;
                 if ((item_name = ((NGItem) item.item).name()) == null) {
                     return false;

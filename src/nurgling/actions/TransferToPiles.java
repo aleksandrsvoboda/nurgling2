@@ -121,7 +121,8 @@ public class TransferToPiles implements Action{
         NUtils.addTask(new WaitStockpile(true));
         int fullSize = gui.getInventory().getItems().size();
         // Stockpile.put() lets the server pick which copies go: a filtered load goes one at a time
-        if(th>1 || filter != null || sameCategoryItemPresent(gui)) {
+        // ...and so does one with a kept item in the inventory, which the server could pick
+        if(th>1 || filter != null || sameCategoryItemPresent(gui) || gui.keptItems.anyHeld()) {
             for (int i = 0; i < target_size; i++) {
                 {
                     witems = getMatchingItems(gui);

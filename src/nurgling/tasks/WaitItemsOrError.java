@@ -1,5 +1,6 @@
 package nurgling.tasks;
 
+import nurgling.tools.KeptItems;
 import haven.GItem;
 import haven.WItem;
 import haven.Widget;
@@ -46,6 +47,8 @@ public class WaitItemsOrError extends NTask
                 if (widget instanceof WItem)
                 {
                     WItem item = (WItem) widget;
+                    if (KeptItems.isKept(item))
+                        continue;
                     String item_name;
                     if ((item_name = ((NGItem) item.item).name()) == null)
                     {

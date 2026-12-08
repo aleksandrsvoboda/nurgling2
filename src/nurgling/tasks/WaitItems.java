@@ -96,6 +96,8 @@ public class WaitItems extends NTask
             if (widget instanceof WItem)
             {
                 WItem item = (WItem) widget;
+                if (KeptItems.isKept(item))
+                    continue;
                 if (!NGItem.validateItem(item)) {
                     return true;
                 } else {

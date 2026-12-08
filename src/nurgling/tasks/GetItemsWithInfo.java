@@ -1,5 +1,6 @@
 package nurgling.tasks;
 
+import nurgling.tools.KeptItems;
 import haven.GItem;
 import haven.ItemInfo;
 import haven.WItem;
@@ -32,6 +33,8 @@ public class GetItemsWithInfo extends NTask
         for (Widget widget = first; widget != null; widget = widget.next) {
             if (widget instanceof WItem) {
                 WItem item = (WItem) widget;
+                if (KeptItems.isKept(item))
+                    continue;
                 if(item.item.contents != null) {
                     if (checkContainer(item.item.contents.child)) {
                         return true;
