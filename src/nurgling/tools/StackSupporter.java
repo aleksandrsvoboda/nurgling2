@@ -1,13 +1,16 @@
 package nurgling.tools;
 
 import haven.Coord;
+import haven.Gob;
 import haven.WItem;
 import haven.Window;
 import nurgling.NGItem;
+import nurgling.NGameUI;
 import nurgling.NInventory;
 import nurgling.NUtils;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -153,8 +156,16 @@ public class StackSupporter {
 
     public static boolean isStackable(NInventory inv, String name) {
         Window win = inv.getparent(Window.class);
-        if (win != null) {
-            if (NParser.checkName(win.cap, unstackableContainers)
+        return win != null && isStackable(win.cap, name);
+    }
+
+    /**
+     * Whether the item stacks in a container with this window caption. Takes the caption rather
+     * than the open inventory, so it can be asked before the container is opened.
+     */
+    public static boolean isStackable(String containerCap, String name) {
+        if (name != null) {
+            if ((containerCap != null && NParser.checkName(containerCap, unstackableContainers))
                 || name.equals("Silkworm")
                 || name.equals("Tick")
                 || name.contains("Dried Filet")
@@ -177,6 +188,47 @@ public class StackSupporter {
             }
         }
         return false;
+    }
+
+    /** Whether the player has item stacking switched on; with it off nothing merges into a stack. */
+    private static boolean stackingOn() {
+        NGameUI gui = NUtils.getGameUI();
+        if (gui == null || !(gui.maininv instanceof NInventory))
+            return false;
+        NInventory inv = (NInventory) gui.maininv;
+        return inv.bundle != null && inv.bundle.a;
+    }
+
+    /**
+     * Whether a container is too full for every one of these items, judged from its fill overlay
+     * before walking to it. The overlay shows full once every cell is taken, not once every stack
+     * is full as well, so a full-looking container can still take an item that stacks there (its
+     * stacks may be short, or items of that kind may lie single in their own cells). It is only
+     * too full when none of the items stack.
+     */
+    public static boolean isFullFor(Gob gob, String containerCap, Collection<String> names) {
+        if (gob == null || !gob.ngob.isContainerFull())
+            return false;
+        if (stackingOn()) {
+            for (String name : names) {
+                if (isStackable(containerCap, name))
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Whether an open container can take this item now: a free spot for it, or, when it stacks
+     * there, a short stack or a single item of the same name to merge it onto.
+     */
+    public static boolean hasRoomFor(NInventory inv, WItem item) throws InterruptedException {
+        if (inv.getNumberFreeCoord(item) > 0)
+            return true;
+        String name = ((NGItem) item.item).name();
+        if (!stackingOn() || !isStackable(inv, name))
+            return false;
+        return inv.findNotFullStack(name) != null || inv.findNotStack(name) != null;
     }
 
     public static int getFullStackSize(String name) {

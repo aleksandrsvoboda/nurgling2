@@ -9,6 +9,7 @@ import nurgling.tools.*;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.function.Predicate;
 
 public class TransferToContainer implements Action
@@ -62,6 +63,8 @@ public class TransferToContainer implements Action
             Gob gcont = Finder.findGob(container.gobid);
             if (gcont == null)
                 return Results.FAIL();
+            if (StackSupporter.isFullFor(gcont, container.cap, names(witems)))
+                return Results.SUCCESS();
             PathFinder pf = new PathFinder(gcont);
             pf.isHardMode = true;
             pf.run(gui);
@@ -514,6 +517,18 @@ public class TransferToContainer implements Action
                 }
             }
         }
+    }
+
+    private static HashSet<String> names(ArrayList<WItem> witems)
+    {
+        HashSet<String> names = new HashSet<>();
+        for (WItem witem : witems)
+        {
+            String name = ((NGItem) witem.item).name();
+            if (name != null)
+                names.add(name);
+        }
+        return names;
     }
 
     /**
