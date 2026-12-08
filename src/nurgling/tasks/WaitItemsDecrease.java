@@ -1,5 +1,6 @@
 package nurgling.tasks;
 
+import nurgling.tools.KeptItems;
 import haven.WItem;
 import haven.Widget;
 import nurgling.NGItem;
@@ -82,6 +83,8 @@ public class WaitItemsDecrease extends NTask
             if (!(widget instanceof WItem))
                 continue;
             WItem item = (WItem) widget;
+            if (KeptItems.isKept(item))
+                continue;
             if (!NGItem.validateItem(item))
                 return -1;
             if (item.item.contents != null)

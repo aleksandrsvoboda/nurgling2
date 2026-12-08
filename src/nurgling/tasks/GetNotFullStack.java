@@ -1,5 +1,6 @@
 package nurgling.tasks;
 
+import nurgling.tools.KeptItems;
 import haven.WItem;
 import haven.Widget;
 import haven.res.ui.stackinv.ItemStack;
@@ -34,6 +35,8 @@ public class GetNotFullStack extends NTask
         for (Widget widget = first; widget != null; widget = widget.next) {
             if (widget instanceof WItem) {
                 WItem item = (WItem) widget;
+                if (KeptItems.isKept(item))
+                    continue;
                 if (!NGItem.validateItem(item)) {
                     return true;
                 } else {
@@ -48,7 +51,8 @@ public class GetNotFullStack extends NTask
                          * server's stack depth, and when it guesses low every stack the server
                          * built deeper than that would come back as a fill target. Merging into
                          * one is a no-op server-side, and the item stays stuck in the hand. */
-                        if (item.item.contents != null && ((ItemStack) item.item.contents).wmap.size() < maxSize) {
+                        if (item.item.contents != null && ((ItemStack) item.item.contents).wmap.size() < maxSize
+                                && KeptItems.keptInStack(item.item) == 0) {
                             result = (ItemStack) item.item.contents;
                             return false;
                         }

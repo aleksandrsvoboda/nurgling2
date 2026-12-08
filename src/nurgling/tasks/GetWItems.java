@@ -1,5 +1,6 @@
 package nurgling.tasks;
 
+import nurgling.tools.KeptItems;
 import haven.GItem;
 import haven.WItem;
 import haven.Widget;
@@ -32,6 +33,9 @@ public class GetWItems extends NTask
         for (Widget widget = inventory.child; widget != null; widget = widget.next) {
             if (widget instanceof WItem) {
                 WItem item = (WItem) widget;
+                // A stack holding a kept item moves as a whole, so it is passed over too
+                if (KeptItems.isKept(item) || KeptItems.keptInStack(item.item) > 0)
+                    continue;
                 if (!NGItem.validateItem(item)) {
                     return false;
                 }

@@ -339,7 +339,7 @@ public class TransferToContainer implements Action
             {
                 return 0;
             }
-            if (item.parent instanceof ItemStack && needsSorting)
+            if (item.parent instanceof ItemStack && (needsSorting || KeptItems.stackHoldsKept(item)))
             {
                 // invxf hands over a copy the server picks; this exact one must be carried over
                 ItemStack sourceStack = (ItemStack) item.parent;
@@ -444,7 +444,8 @@ public class TransferToContainer implements Action
                     int oldstacksize = sourceStack.wmap.size();
                     if (targetInv.getFreeSpace() > 0)
                     {
-                        if (oldstacksize > transfer_size || needsSorting)
+                        // A stack holding a kept item can't move as a whole: this item goes alone
+                        if (oldstacksize > transfer_size || needsSorting || KeptItems.stackHoldsKept(item))
                         {
                             int originalStackSize = sourceStack.wmap.size();
 

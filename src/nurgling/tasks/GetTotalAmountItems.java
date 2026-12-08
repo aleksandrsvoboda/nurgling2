@@ -1,5 +1,6 @@
 package nurgling.tasks;
 
+import nurgling.tools.KeptItems;
 import haven.GItem;
 import haven.WItem;
 import haven.Widget;
@@ -45,6 +46,8 @@ public class GetTotalAmountItems extends NTask
             if (widget instanceof WItem)
             {
                 WItem item = (WItem) widget;
+                if (KeptItems.isKept(item))
+                    continue;
                 String item_name;
                 if ((item_name = ((NGItem) item.item).name()) == null)
                 {
@@ -56,7 +59,7 @@ public class GetTotalAmountItems extends NTask
                     {
                         GItem.Amount amount;
                         if((amount = ((NGItem)item.item).getInfo(GItem.Amount.class))!=null) {
-                            count += amount.itemnum();
+                            count += amount.itemnum() - KeptItems.keptInStack(item.item);
                         }
                         else
                         {

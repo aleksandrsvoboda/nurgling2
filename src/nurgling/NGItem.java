@@ -13,6 +13,7 @@ import nurgling.iteminfo.NFoodInfo;
 import nurgling.iteminfo.NKilnInfo;
 import nurgling.iteminfo.NSmelterInfo;
 import nurgling.discovery.DiscoveryTracker;
+import nurgling.tools.KeptItems;
 import nurgling.widgets.NQuestInfo;
 
 import java.util.ArrayList;
@@ -33,6 +34,10 @@ public class NGItem extends GItem
     String name = null;
     public Float quality = null;
     public boolean autodropRequested = false; // guards against re-sending autodrop for a stacked item already being dropped
+    /** The player marked this item to keep: bots pass over it. Only ever true in the main inventory (see KeptItems). */
+    public volatile boolean kept = false;
+    /** Looked for a saved kept mark since it came into the main inventory. */
+    public boolean keptLookedUp = false;
     public long meterUpdated = 0;
     public int hardArmor = 0;
     public int softArmor = 0;
@@ -187,6 +192,9 @@ public class NGItem extends GItem
     public void tick(double dt)
     {
         super.tick(dt);
+        KeptItems keptStore = keptStore();
+        if (keptStore != null)
+            keptStore.update(this);
         if (name == null && spr != null)
         {
             if (!res.get().name.contains("coin"))
@@ -620,6 +628,9 @@ public class NGItem extends GItem
 
     @Override
     public void destroy() {
+        KeptItems keptStore = keptStore();
+        if (keptStore != null && kept)
+            keptStore.release(this);
         DiscoveryTracker discoveries = DiscoveryTracker.of(this);
         if (discoveries != null)
             discoveries.departed(this);
@@ -667,6 +678,10 @@ public class NGItem extends GItem
         q = Double.parseDouble(Utils.odformat2(q, 2));
         String data = name + wi.c.toString() + q;
         return NUtils.calculateSHA256(data);
+    }
+
+    private KeptItems keptStore() {
+        return (ui != null && ui.gui instanceof NGameUI) ? ((NGameUI) ui.gui).keptItems : null;
     }
 
     public static boolean validateItem(WItem item)

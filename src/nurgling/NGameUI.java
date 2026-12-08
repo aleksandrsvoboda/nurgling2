@@ -79,6 +79,8 @@ public class NGameUI extends GameUI
     public WaypointMovementService waypointMovementService;
     public PingService pingService;
     public FishLocationService fishLocationService;
+    /** Items the player marked to keep in the inventory; bots pass over them. */
+    public final nurgling.tools.KeptItems keptItems;
     public nurgling.todo.TodoStore todoStore;
     public PeerPositionService peerPositionService;
     /** Quest sharing with villagers on the database; written by QuestShareDbService, read by the tracker. */
@@ -188,6 +190,7 @@ public class NGameUI extends GameUI
     public NGameUI(String chrid, long plid, String genus, NUI nui)
     {
         super(chrid, plid, genus, nui);
+        keptItems = new nurgling.tools.KeptItems(genus, chrid);
 
         // Initialize world-specific profile
         nurgling.profiles.ConfigFactory.initializeProfile(genus);
