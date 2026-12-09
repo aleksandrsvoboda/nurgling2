@@ -2,6 +2,8 @@ package nurgling.widgets;
 
 import haven.*;
 import nurgling.NConfig;
+import nurgling.NGItem;
+import nurgling.NGameUI;
 import nurgling.NInventory;
 import nurgling.NStyle;
 import nurgling.NUtils;
@@ -572,17 +574,37 @@ public class BotsInterruptWidget extends Widget {
 
             String currentAction = null;
             String botName = null;
+            String crumb = null;
 
             synchronized (obs) {
                 if (!obs.isEmpty()) {
                     Gear firstGear = obs.iterator().next();
                     botName = firstGear.t.getName();
-                    currentAction = currentAction(firstGear.t);
+                    StackTraceElement[] stack = firstGear.t.getStackTrace();
+                    List<StackTraceElement> frames = actionFrames(stack);
+                    currentAction = frames.isEmpty() ? null : frames.get(0).toString();
+                    crumb = frames.isEmpty() ? null : String.join(" > ", breadcrumb(frames));
                 }
             }
 
             json.append("  \"botName\": \"").append(botName != null ? botName : "Unknown").append("\",\n");
             json.append("  \"currentAction\": \"").append(currentAction != null ? currentAction.replace("\"", "\\\"") : "No action found").append("\",\n");
+            // Where the character was, for a scheduled run that timed out with no window to look at.
+            // This runs on the UI tick, so reading the map and the hand is safe here.
+            if (crumb != null)
+                json.append("  \"breadcrumb\": \"").append(jsonEscape(crumb)).append("\",\n");
+            // This widget's own game UI: NUtils.getGameUI() can be another session's.
+            NGameUI gui = getparent(NGameUI.class);
+            Gob player = (gui != null && gui.map != null) ? gui.map.player() : null;
+            if (player != null) {
+                Coord tc = player.rc.floor(MCache.tilesz);
+                json.append("  \"playerTile\": \"").append(tc.x).append(", ").append(tc.y).append("\",\n");
+            }
+            if (gui != null && gui.vhand != null && gui.vhand.item instanceof NGItem) {
+                String hand = ((NGItem) gui.vhand.item).name();
+                if (hand != null)
+                    json.append("  \"hand\": \"").append(jsonEscape(hand)).append("\",\n");
+            }
             json.append("  \"activeBotsCount\": ").append(obs.size()).append("\n");
             json.append("}");
 
@@ -600,6 +622,10 @@ public class BotsInterruptWidget extends Widget {
             // File permission issue - log but don't crash
             System.err.println("Permission denied writing stack trace: " + e.getMessage());
         }
+    }
+
+    private static String jsonEscape(String s) {
+        return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ");
     }
 
     /**
