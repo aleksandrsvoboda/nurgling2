@@ -15,6 +15,7 @@ import nurgling.i18n.L10n;
 import nurgling.tools.Container;
 import nurgling.tools.Finder;
 import nurgling.tools.NAlias;
+import nurgling.tools.StackSupporter;
 import nurgling.widgets.Specialisation;
 
 import java.util.ArrayList;
@@ -56,7 +57,7 @@ public class TransferToTrash implements Action {
             for (Gob gob : containersByDistance(rc)) {
                 if (trashItems(gui).isEmpty())
                     return Results.SUCCESS();
-                if (!gob.ngob.isContainerFull())
+                if (!StackSupporter.isFullFor(gob, NContext.contcaps.get(gob.ngob.name), names(trashItems(gui))))
                     fill(gui, gob, area);
             }
             if (trashItems(gui).isEmpty())
@@ -83,7 +84,7 @@ public class TransferToTrash implements Action {
             while (true) {
                 WItem next = null;
                 for (WItem item : trashItems(gui)) {
-                    if (!refused.contains(item) && target.getNumberFreeCoord(item) > 0) {
+                    if (!refused.contains(item) && StackSupporter.hasRoomFor(target, item)) {
                         next = item;
                         break;
                     }
@@ -96,6 +97,13 @@ public class TransferToTrash implements Action {
             container.update();
         }
         new CloseTargetContainer(container).run(gui);
+    }
+
+    private static Set<String> names(ArrayList<WItem> items) {
+        Set<String> names = new HashSet<>();
+        for (WItem item : items)
+            names.add(((NGItem) item.item).name());
+        return names;
     }
 
     private ArrayList<WItem> trashItems(NGameUI gui) throws InterruptedException {

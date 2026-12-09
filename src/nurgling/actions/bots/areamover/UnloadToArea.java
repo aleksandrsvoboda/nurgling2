@@ -48,7 +48,7 @@ class UnloadToArea implements Action {
 
     /** What each pile in Y holds (item resource name), learned on first open or when we build it. */
     private final Map<Long, String> pileContents = new HashMap<>();
-    /** Containers found full this run, by gob hash. */
+    /** Containers this run left cargo beside with no free cell, by gob hash. */
     private final Set<String> full = new HashSet<>();
     /** Set once Y has no free spot for another pile. */
     private boolean noPileSpace = false;
@@ -81,7 +81,7 @@ class UnloadToArea implements Action {
         for (Gob gob : AreaScan.storage(rc)) {
             if (cargo.total(gui) == 0)
                 break;
-            if (!full.contains(gob.ngob.hash) && !gob.ngob.isContainerFull())
+            if (!full.contains(gob.ngob.hash) && !StackSupporter.isFullFor(gob, AreaScan.cap(gob), cargo.current(gui).keySet()))
                 putIntoContainer(gui, gob);
         }
 
@@ -137,7 +137,7 @@ class UnloadToArea implements Action {
                 int left = e.getValue();
                 while (left > 0) {
                     ArrayList<WItem> items = Cargo.items(gui, e.getKey());
-                    if (items.isEmpty() || target.getNumberFreeCoord(items.get(0)) <= 0)
+                    if (items.isEmpty() || !StackSupporter.hasRoomFor(target, items.get(0)))
                         break;
                     int moved = TransferToContainer.transfer(items.get(0), target, left);
                     if (moved <= 0)
@@ -146,7 +146,8 @@ class UnloadToArea implements Action {
                 }
             }
             container.update();
-            if (target.getFreeSpace() == 0)
+            // No free cell alone is not full: stacks of what we carry may still have room.
+            if (target.getFreeSpace() == 0 && cargo.total(gui) > 0)
                 full.add(gob.ngob.hash);
         }
         new CloseTargetContainer(container).run(gui);
