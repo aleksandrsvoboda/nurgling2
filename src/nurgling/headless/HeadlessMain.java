@@ -217,9 +217,15 @@ public class HeadlessMain {
             loop.start();
             try {
                 UI.Runner task = remoteUI;
-                while (task != null)
-                    task = task.run(loop.newui(task));
+                while (task != null) {
+                    UI ui = loop.newui(task);
+                    register(session, ui);
+                    task = task.run(ui);
+                }
             } finally {
+                nurgling.sessions.SessionContext ctx = nurgling.sessions.SessionManager.getInstance().findBySession(session);
+                if (ctx != null)
+                    nurgling.sessions.SessionManager.getInstance().removeSessionSilently(ctx.sessionId);
                 loop.newui(null);
                 loop.dispose();
                 this.loop = null;
@@ -235,6 +241,23 @@ public class HeadlessMain {
             System.err.println("IO error: " + e.getMessage());
             return EXIT_CONNECTION_LOST;
         }
+    }
+
+    /**
+     * Registers the run's session with SessionManager, as a desktop or Nurgling Web session is. The
+     * database syncs (areas, plans, fish spots, timers...) walk SessionManager's sessions, so an
+     * unregistered session never got its areas from the database: a scheduled run with the database
+     * on logged in and found no areas.
+     */
+    private static void register(Session session, UI ui) {
+        if (!(ui instanceof nurgling.NUI))
+            return;
+        nurgling.sessions.SessionManager sm = nurgling.sessions.SessionManager.getInstance();
+        nurgling.sessions.SessionContext ctx = sm.findBySession(session);
+        if (ctx == null)
+            sm.addSessionAsActive(session, (nurgling.NUI) ui);
+        else
+            ctx.ui = (nurgling.NUI) ui;
     }
 
     /**
