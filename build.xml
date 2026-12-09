@@ -841,6 +841,9 @@
     <copy todir="release/" file="etc/webhost.bat" />
     <copy todir="release/" file="etc/webhost.sh" />
     <copy todir="release/" file="etc/webhost.command" />
+    <!-- Running bots on a Linux server: what it is and the one-line install (English, Russian) -->
+    <copy todir="release/" file="etc/server-readme.txt" />
+    <copy todir="release/" file="etc/server-readme.ru.txt" />
   </target>
 
   <!-- Steam Workshop item "Nurgling by imbecil": just the updater (see etc/steam). It installs the
