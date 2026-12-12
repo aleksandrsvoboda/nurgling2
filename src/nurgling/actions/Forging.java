@@ -66,17 +66,84 @@ public class Forging implements Action
                 {
                     mwnd = NUtils.getGameUI().craftwnd.makeWidget;
                 }
-                mwnd.wdgmsg("make", 1);
-                NUtils.addTask(new NTask() {
-                    @Override
-                    public boolean check() {
-                        return gui.prog != null && gui.prog.prog > 0;
-                    }
-                });
-                NUtils.addTask(new WaitNoItems(NUtils.getGameUI().getInventory(),new NAlias("Bloom")));
+                String error = craftBlooms(gui);
+                if (error != null)
+                    return Results.ERROR(error);
             }
         }
         return Results.SUCCESS();
+    }
+
+    private static final int MAX_RETRIES = 3;
+    private static final int MAX_WAIT_FOR_PROG = 100;
+    private static final int MAX_TICKS_AFTER_PROG = 50;
+
+    /**
+     * Crafts every Bloom in the bag into Wrought Iron. A "make" sent the moment the recipe
+     * window appears can be dropped by the server, so the start and the finish are both
+     * bounded and the craft is sent again while Blooms are left. Returns null once the bag
+     * has no Blooms, or why it gave up.
+     */
+    private String craftBlooms(NGameUI gui) throws InterruptedException
+    {
+        String lastError = null;
+        for (int retry = 0; retry < MAX_RETRIES; retry++) {
+            NUtils.getUI().dropLastError();
+            mwnd.wdgmsg("make", 1);
+
+            final boolean[] started = {false};
+            NUtils.addTask(new NTask() {
+                int waitTicks = 0;
+                @Override
+                public boolean check() {
+                    if (NUtils.getUI().getLastError() != null)
+                        return true;
+                    if (gui.prog != null && gui.prog.prog > 0) {
+                        started[0] = true;
+                        return true;
+                    }
+                    return ++waitTicks >= MAX_WAIT_FOR_PROG;
+                }
+            });
+            if (!started[0]) {
+                lastError = NUtils.getUI().getLastError();
+                System.out.println("[Forging] craft didn't start (attempt " + (retry + 1) + ")"
+                        + (lastError != null ? ": " + lastError : ""));
+                if (!hasBlooms(gui))
+                    break;
+                continue;
+            }
+
+            final WaitNoItems noBlooms = new WaitNoItems(gui.getInventory(), new NAlias("Bloom"));
+            NUtils.addTask(new NTask() {
+                int ticksAfterProgGone = 0;
+                @Override
+                public boolean check() {
+                    if (NUtils.getUI().getLastError() != null)
+                        return true;
+                    if (noBlooms.check())
+                        return true;
+                    if (gui.prog != null && gui.prog.visible) {
+                        ticksAfterProgGone = 0;
+                        return false;
+                    }
+                    return ++ticksAfterProgGone >= MAX_TICKS_AFTER_PROG;
+                }
+            });
+            if (!hasBlooms(gui))
+                return null;
+            lastError = NUtils.getUI().getLastError();
+            System.out.println("[Forging] craft stopped with Blooms left (attempt " + (retry + 1) + ")"
+                    + (lastError != null ? ": " + lastError : ""));
+        }
+        if (!hasBlooms(gui))
+            return null;
+        return "Could not forge the Blooms" + (lastError != null ? ": " + lastError : "");
+    }
+
+    private boolean hasBlooms(NGameUI gui) throws InterruptedException
+    {
+        return !gui.getInventory().getItems(new NAlias("Bloom")).isEmpty();
     }
 
 
