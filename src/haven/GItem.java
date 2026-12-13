@@ -701,9 +701,15 @@ public abstract class GItem extends AWidget implements ItemInfo.SpriteOwner, GSp
 	    }
 	    if(!Utils.eq(inv.sz, psz))
 		resize(inv.c.add(psz = inv.sz));
-	    if(st == "wnd") {
-		if(!Utils.eq(lc, this.c) && (id != null))
-		    Utils.setprefc(String.format("cont-wndc/%s", id), lc = this.c);
+	    if((st == "wnd") && !Utils.eq(lc, this.c)) {
+		/* Nurgling: also saved per equipment slot; the server's id changes every session. */
+		String eqkey = nurgling.tools.EquippedContentsPos.key(cont);
+		if(id != null)
+		    Utils.setprefc(String.format("cont-wndc/%s", id), this.c);
+		if(eqkey != null)
+		    Utils.setprefc(eqkey, this.c);
+		if((id != null) || (eqkey != null))
+		    lc = this.c;
 	    }
 	}
 
@@ -730,7 +736,11 @@ public abstract class GItem extends AWidget implements ItemInfo.SpriteOwner, GSp
 	public void wndshow(boolean show) {
 	    if(show && (st != "wnd")) {
 		Coord wc = null;
-		if(id != null)
+		/* Nurgling: an equipped item opens where its slot's window was last left. */
+		String eqkey = nurgling.tools.EquippedContentsPos.key(cont);
+		if(eqkey != null)
+		    wc = Utils.getprefc(eqkey, null);
+		if((wc == null) && (id != null))
 		    wc = Utils.getprefc(String.format("cont-wndc/%s", id), null);
 		if(st == "hide") {
 		    if(wc == null)
