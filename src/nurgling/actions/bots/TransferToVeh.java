@@ -11,7 +11,6 @@ import nurgling.areas.NContext;
 import nurgling.conf.NCarrierProp;
 import nurgling.tasks.WaitCheckable;
 import nurgling.tools.Finder;
-import nurgling.tools.NAlias;
 
 import java.util.ArrayList;
 
@@ -54,9 +53,10 @@ public class TransferToVeh implements Action {
         ivf.run(gui);
         int maxCount = ivf.getCount();
 
+        java.util.function.Predicate<String> wanted = nurgling.tools.LiftKinds.filter(prop.kinds, prop.object);
         int count = 0;
         ArrayList<Gob> gobs;
-        while (!(gobs = Finder.findGobs(insaArea, new NAlias(prop.object))).isEmpty() && count < maxCount) {
+        while (!(gobs = Finder.findGobsByName(insaArea, wanted)).isEmpty() && count < maxCount) {
             ArrayList<Gob> availableLogs = new ArrayList<>();
             for (Gob currGob: gobs)
             {

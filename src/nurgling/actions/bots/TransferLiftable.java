@@ -11,7 +11,7 @@ import nurgling.areas.NContext;
 import nurgling.conf.NCarrierProp;
 import nurgling.tasks.WaitCheckable;
 import nurgling.tools.Finder;
-import nurgling.tools.NAlias;
+import nurgling.tools.LiftKinds;
 import nurgling.widgets.Specialisation;
 
 import java.util.ArrayList;
@@ -75,11 +75,11 @@ public class TransferLiftable implements Action
 
 
         final NArea source = inarea;
-        final NAlias alias = new NAlias(prop.object);
+        final java.util.function.Predicate<String> wanted = LiftKinds.filter(prop.kinds, prop.object);
         CarryLiftablesToArea.Source from = new CarryLiftablesToArea.Source() {
             @Override
             public ArrayList<Gob> candidates() throws InterruptedException {
-                return Finder.findGobs(source, alias);
+                return Finder.findGobsByName(source, wanted);
             }
 
             @Override
@@ -92,7 +92,8 @@ public class TransferLiftable implements Action
                 return source;
             }
         };
-        String unreachable = "Can't reach any " + prop.object + " in current area, skipping...";
+        String what = LiftKinds.describe(prop.kinds, prop.object);
+        String unreachable = "Can't reach any " + (what.isEmpty() ? "object" : what) + " in current area, skipping...";
 
         Gob cart = SelectCart.ask(gui);
         CartHauler hauler = (cart != null) ? new CartHauler(gui, cart) : null;

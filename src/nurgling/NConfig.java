@@ -77,6 +77,7 @@ public class NConfig
         blueprintplanterprop,
         autofloweractionprop,
         carrierprop,
+        liftSeen,
         areamoverprop,
         prepblockprop,
         prepboardprop,

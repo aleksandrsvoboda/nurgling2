@@ -79,6 +79,7 @@ public class NGob
     private Coord storageCoord;
     private Boolean liftableStorage = null;
     private boolean carried = false;
+    private boolean liftNoted = false;
     private long restoreAt = 0;
     private static final long REHASH_SETTLE_MS = 500;
 
@@ -1175,6 +1176,21 @@ public class NGob
         }
     }
 
+    /**
+     * Remembers what the player lifts, for the Carrier window's "Seen lifted" buttons: once per gob,
+     * the first time it is seen following this session's player.
+     */
+    private void noteLiftedByPlayer()
+    {
+        if (liftNoted || name == null || !name.startsWith("gfx/terobjs/"))
+            return;
+        Following fl = parent.getattr(Following.class);
+        if (fl == null || fl.tgt != NUtils.playerID() || parent.glob != NUtils.getGameUI().ui.sess.glob)
+            return;
+        liftNoted = true;
+        nurgling.tools.LiftSeen.note(name);
+    }
+
     public void tick(double dt)
     {
         if (NUtils.getGameUI() != null)
@@ -1197,6 +1213,8 @@ public class NGob
                 }
             }
 
+
+            noteLiftedByPlayer();
 
             if (hash == null)
             {
