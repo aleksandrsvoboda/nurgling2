@@ -8,6 +8,7 @@ public class FarmingSettingsPanel extends Panel {
     private TextEntry xEntry, yEntry;
     private CheckBox harvestRefillCheck;
     private CheckBox cleanupQContainersCheck;
+    private CheckBox qfarmerStashScytheCheck;
     private CheckBox fillCompostWithSwill;
     private CheckBox ignoreStrawInFarmers;
     private CheckBox autoEquipTravellersSacksCheck;
@@ -39,6 +40,18 @@ public class FarmingSettingsPanel extends Panel {
         y += UI.scale(18);
 
         add(new Label(L10n.get("farming.quality_containers_desc")),
+                new Coord(UI.scale(30), y));
+        y += UI.scale(28);
+
+        qfarmerStashScytheCheck = new CheckBox(L10n.get("farming.qfarmer_stash_scythe")) {
+            public void set(boolean val) {
+                a = val;
+            }
+        };
+        add(qfarmerStashScytheCheck, new Coord(margin, y));
+        y += UI.scale(18);
+
+        add(new Label(L10n.get("farming.qfarmer_stash_scythe_desc")),
                 new Coord(UI.scale(30), y));
         y += UI.scale(28);
 
@@ -146,6 +159,9 @@ public class FarmingSettingsPanel extends Panel {
         Boolean cleanupQContainers = (Boolean) NConfig.get(NConfig.Key.cleanupQContainers);
         cleanupQContainersCheck.a = cleanupQContainers != null && cleanupQContainers;
 
+        Boolean qfarmerStashScythe = (Boolean) NConfig.get(NConfig.Key.qfarmerStashScythe);
+        qfarmerStashScytheCheck.a = qfarmerStashScythe != null && qfarmerStashScythe;
+
         Boolean fillConstBinsWithSwill = (Boolean) NConfig.get(NConfig.Key.fillCompostWithSwill);
         fillCompostWithSwill.a = fillConstBinsWithSwill != null && fillConstBinsWithSwill;
 
@@ -181,6 +197,7 @@ public class FarmingSettingsPanel extends Panel {
     public void save() {
         NConfig.set(NConfig.Key.harvestautorefill, harvestRefillCheck.a);
         NConfig.set(NConfig.Key.cleanupQContainers, cleanupQContainersCheck.a);
+        NConfig.set(NConfig.Key.qfarmerStashScythe, qfarmerStashScytheCheck.a);
         NConfig.set(NConfig.Key.ignoreStrawInFarmers, ignoreStrawInFarmers.a);
         NConfig.set(NConfig.Key.fillCompostWithSwill, fillCompostWithSwill.a);
         NConfig.set(NConfig.Key.autoEquipTravellersSacks, autoEquipTravellersSacksCheck.a);

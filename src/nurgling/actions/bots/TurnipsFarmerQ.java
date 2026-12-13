@@ -28,6 +28,13 @@ public class TurnipsFarmerQ implements Action {
         if (new Validator(req, opt).run(gui).IsSuccess()) {
             NUtils.stackSwitch(true);
 
+            ScytheStash scythe = new ScytheStash();
+            Results stashed = scythe.stash(gui);
+            if (!stashed.IsSuccess()) {
+                NUtils.stackSwitch(oldStackingValue);
+                return stashed;
+            }
+
             new HarvestCrop(
                     NContext.findSpec(cropQ),
                     NContext.findSpec(seedQ),
@@ -44,7 +51,7 @@ public class TurnipsFarmerQ implements Action {
             }
 
             NUtils.stackSwitch(oldStackingValue);
-            return Results.SUCCESS();
+            return scythe.restore(gui);
         }
 
         NUtils.stackSwitch(oldStackingValue);
