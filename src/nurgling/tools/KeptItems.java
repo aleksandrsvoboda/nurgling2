@@ -27,7 +27,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * A mark counts only while the item is in the main inventory (loose or in a stack there). It is saved per
  * character as resource, name and exact quality, because the game gives items new ids after a relog. When an
  * item comes into the main inventory and matches a saved mark no other item holds, it is kept again. One saved
- * mark holds one item at a time. The mark is forgotten only when the player releases it with Alt+click.
+ * mark holds one item at a time. The mark is forgotten only when the player releases it with Alt+middle-click.
  * Marks are read and changed on the UI thread only; bots read {@link NGItem#kept}.
  */
 public class KeptItems {
@@ -158,7 +158,7 @@ public class KeptItems {
     }
 
     /**
-     * Alt+click: marks or releases an item in the main inventory. A stack is marked or released as a whole.
+     * Alt+middle-click: marks or releases an item in the main inventory. A stack is marked or released as a whole.
      * Returns false when the item can't be marked (not in the main inventory, or not loaded yet).
      */
     public boolean toggle(NGItem item) {

@@ -403,8 +403,8 @@ public class NWItem extends WItem
     @Override
     public boolean mousedown(MouseDownEvent ev)
     {
-        // Alt+Click in the main inventory: mark the item to keep, or release it
-        if (ev.b == 1 && ui.modmeta && !ui.modshift && !ui.modctrl && ui.gui instanceof NGameUI) {
+        // Alt+middle-click in the main inventory: mark the item to keep, or release it
+        if (ev.b == 2 && ui.modmeta && !ui.modshift && !ui.modctrl && ui.gui instanceof NGameUI) {
             if (((NGameUI) ui.gui).keptItems.toggle((NGItem) item))
                 return true;
         }
