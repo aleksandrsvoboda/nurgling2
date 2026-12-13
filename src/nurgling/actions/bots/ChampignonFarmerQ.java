@@ -45,6 +45,13 @@ public class ChampignonFarmerQ implements Action {
 
             NUtils.stackSwitch(true);
 
+            ScytheStash scythe = new ScytheStash();
+            Results stashed = scythe.stash(gui);
+            if (!stashed.IsSuccess()) {
+                NUtils.stackSwitch(oldStackingValue);
+                return stashed;
+            }
+
             new HarvestCrop(NContext.findSpec(cropQ), NContext.findSpec(seedQ), null, PLANT, true, cropQ).run(gui);
 
             new SeedCrop(NContext.findSpec(cropQ), NContext.findSpec(seedQ), PLANT, anyMushroom, true).run(gui);
@@ -54,7 +61,7 @@ public class ChampignonFarmerQ implements Action {
             }
 
             NUtils.stackSwitch(oldStackingValue);
-            return Results.SUCCESS();
+            return scythe.restore(gui);
         }
 
         NUtils.stackSwitch(oldStackingValue);
