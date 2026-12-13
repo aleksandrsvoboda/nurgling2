@@ -67,53 +67,16 @@ public class StepSettingsPanel extends Widget {
         boolean hasAnySetting = false;
         if (desc.id.equals("goto_area")) {
             hasAnySetting = true;
-            add(new Label("Select Area:"), new Coord(UI.scale(8), y));
-            y += UI.scale(24);
-
-            List<NArea> areaList = new ArrayList<>(NUtils.getGameUI().map.glob.map.areas.values());
-            areaList.sort(Comparator.comparing(a -> a.name));
-
-            Integer current = (Integer) step.getSetting("areaId");
-            NArea selectedArea = null;
-            if (current != null && current > 0) {
-                for (NArea area : areaList) {
-                    if (area.id == current) {
-                        selectedArea = area;
-                        break;
-                    }
-                }
+            List<AreaPicker.Entry> areaList = AreaPicker.savedAreas();
+            if (areaList.isEmpty()) {
+                add(new Label(L10n.get("areamover.no_areas")), new Coord(UI.scale(8), y));
+                y += UI.scale(24);
+            } else {
+                add(new Label("Select Area:"), new Coord(UI.scale(8), y));
+                y += UI.scale(24);
+                Widget picker = add(areaPicker(step, areaList, "areaId"), new Coord(UI.scale(8), y));
+                y += picker.sz.y + UI.scale(12);
             }
-            if (selectedArea == null && !areaList.isEmpty()) {
-                selectedArea = areaList.get(0);
-            }
-
-            NDropbox<NArea> areaDropdown = new NDropbox<NArea>(
-                    UI.scale(160),
-                    Math.min(areaList.size(), 10),
-                    UI.scale(22)
-            ) {
-                @Override
-                protected NArea listitem(int i) { return areaList.get(i); }
-                @Override
-                protected int listitems() { return areaList.size(); }
-                @Override
-                protected void drawitem(GOut g, NArea item, int i) {
-                    g.text(item.name + " [ID " + item.id + "]", Coord.z);
-                }
-                @Override
-                public void change(NArea item) {
-                    super.change(item);
-                    if (item != null) {
-                        step.setSetting("areaId", item.id);
-                    }
-                }
-            };
-            if (selectedArea != null) {
-                areaDropdown.change(selectedArea);
-            }
-
-            add(areaDropdown, new Coord(UI.scale(8), y));
-            y += UI.scale(40);
         }
         if (desc.id.equals("blueprint_builder")) {
             hasAnySetting = true;
@@ -707,11 +670,11 @@ public class StepSettingsPanel extends Widget {
             } else {
                 add(new Label(L10n.get("areamover.from")), new Coord(UI.scale(8), y));
                 y += UI.scale(24);
-                Widget fromPicker = add(areaMoverPicker(step, areaList, AreaMoverBot.FROM_AREA), new Coord(UI.scale(8), y));
+                Widget fromPicker = add(areaPicker(step, areaList, AreaMoverBot.FROM_AREA), new Coord(UI.scale(8), y));
                 y += fromPicker.sz.y + UI.scale(12);
                 add(new Label(L10n.get("areamover.to")), new Coord(UI.scale(8), y));
                 y += UI.scale(24);
-                Widget toPicker = add(areaMoverPicker(step, areaList, AreaMoverBot.TO_AREA), new Coord(UI.scale(8), y));
+                Widget toPicker = add(areaPicker(step, areaList, AreaMoverBot.TO_AREA), new Coord(UI.scale(8), y));
                 y += toPicker.sz.y + UI.scale(12);
 
                 // Unset (a freshly added step) means on, matching AreaMoverBot's default.
@@ -734,8 +697,8 @@ public class StepSettingsPanel extends Widget {
         }
     }
 
-    /** Searchable saved-area picker for one of the Area Mover's area settings. */
-    private AreaPicker areaMoverPicker(BotStep step, List<AreaPicker.Entry> areaList, String key) {
+    /** Searchable saved-area picker that stores the picked area's id in the step setting {@code key}. */
+    private AreaPicker areaPicker(BotStep step, List<AreaPicker.Entry> areaList, String key) {
         Object current = step.getSetting(key);
         int selected = (current instanceof Number) ? ((Number) current).intValue() : areaList.get(0).id;
         return new AreaPicker(UI.scale(160), areaList, selected, id -> step.setSetting(key, id));
