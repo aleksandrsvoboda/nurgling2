@@ -129,6 +129,39 @@ public class Finder
         return findGobs(space,name);
     }
 
+    /** The gobs in the area whose resource name passes the test; never the player. */
+    public static ArrayList<Gob> findGobsByName(NArea area, java.util.function.Predicate<String> resName) throws InterruptedException
+    {
+        return findGobsByName(area.getRCArea(), resName);
+    }
+
+    /**
+     * The gobs in the space whose resource name passes the test; never the player. Names are resolved
+     * outside the object-cache lock, waiting for each as {@link NParser#isIt(Gob, NAlias)} does.
+     */
+    public static ArrayList<Gob> findGobsByName(Pair<Coord2d,Coord2d> space, java.util.function.Predicate<String> resName) throws InterruptedException
+    {
+        ArrayList<Gob> inside = new ArrayList<>();
+        if (space == null)
+            return inside;
+        long plid = NUtils.playerID();
+        synchronized ( NUtils.getGameUI().ui.sess.glob.oc ) {
+            for ( Gob gob : NUtils.getGameUI().ui.sess.glob.oc ) {
+                if (!(gob instanceof OCache.Virtual) && gob.id != plid
+                        && gob.rc.x >= space.a.x && gob.rc.y >= space.a.y && gob.rc.x <= space.b.x && gob.rc.y <= space.b.y)
+                    inside.add(gob);
+            }
+        }
+        ArrayList<Gob> result = new ArrayList<>();
+        for (Gob gob : inside) {
+            NUtils.getUI().core.addTask(new nurgling.tasks.GetGobName(gob));
+            if (resName.test(gob.ngob.name))
+                result.add(gob);
+        }
+        sort(result, directionOf(space));
+        return result;
+    }
+
     public static ArrayList<Gob> findGobs(Pair<Coord2d,Coord2d> space, NAlias name) throws InterruptedException
     {
         ArrayList<Gob> result = new ArrayList<> ();

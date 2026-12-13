@@ -51,9 +51,10 @@ public class LoadVehicleAction implements GobContextAction {
             ivf.run(gui);
             int maxCount = ivf.getCount();
 
+            java.util.function.Predicate<String> wanted = nurgling.tools.LiftKinds.filter(prop.kinds, prop.object);
             int count = 0;
             ArrayList<Gob> gobs;
-            while (!(gobs = Finder.findGobs(insa.getRCArea(), new NAlias(prop.object))).isEmpty() && count < maxCount) {
+            while (!(gobs = Finder.findGobsByName(insa.getRCArea(), wanted)).isEmpty() && count < maxCount) {
                 ArrayList<Gob> available = new ArrayList<>();
                 for (Gob currGob : gobs) {
                     if (PathFinder.isAvailable(currGob))

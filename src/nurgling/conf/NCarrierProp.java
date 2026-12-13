@@ -17,6 +17,8 @@ public class NCarrierProp implements JConf
     public String object = null;
     // Gap kept between a placed object and its neighbours, in world units (11 = one tile)
     public int spread = 0;
+    // Picked icon buttons: LiftKinds ids and "seen:<res name>" entries. Empty = only the typed text decides
+    public ArrayList<String> kinds = new ArrayList<>();
 
 
     public NCarrierProp(String username, String chrid) {
@@ -32,6 +34,10 @@ public class NCarrierProp implements JConf
             object = (String) values.get("object");
         if (values.get("spread") != null)
             spread = ((Number) values.get("spread")).intValue();
+        if (values.get("kinds") instanceof java.util.List<?>)
+            for (Object o : (java.util.List<?>) values.get("kinds"))
+                if (o instanceof String)
+                    kinds.add((String) o);
     }
 
     public static void set(NCarrierProp prop)
@@ -73,6 +79,7 @@ public class NCarrierProp implements JConf
         jcarrier.put("chrid", chrid);
         jcarrier.put("object", object);
         jcarrier.put("spread", spread);
+        jcarrier.put("kinds", new org.json.JSONArray(kinds));
         return jcarrier;
     }
 
