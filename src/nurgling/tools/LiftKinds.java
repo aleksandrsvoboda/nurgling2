@@ -70,8 +70,6 @@ public final class LiftKinds {
             exact("gardenpot", "gfx/invobjs/gardenpot", "gardenpot"),
             exact("trough", "paginae/bld/trough", "trough"),
             exact("beehive", "paginae/bld/beehive", "beehive"),
-            exact("chickencoop", "paginae/bld/chickencoop", "chickencoop"),
-            exact("rabbithutch", "paginae/bld/rabbithutch", "rabbithutch"),
             exact("dreca", "paginae/bld/dreca", "dreca"),
             exact("ttub", "paginae/bld/ttub", "ttub"))),
         new Group("raw", List.of(
