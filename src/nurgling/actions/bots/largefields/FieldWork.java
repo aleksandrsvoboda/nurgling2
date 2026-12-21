@@ -33,7 +33,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import static haven.OCache.posres;
 
 /**
  * One block of a large field at a time, worked the way the regular farmers work a whole field.
@@ -462,6 +461,7 @@ final class FieldWork {
             return false;
         if (crop.whole != null && !collectWhole(rc))
             return false;
+        boolean picked = false;
         for (NAlias kind : kinds) {
             NAlias alias = new NAlias(new ArrayList<>(kind.keys), withContainers(kind.exceptions));
             while (true) {
@@ -474,8 +474,11 @@ final class FieldWork {
                     continue;
                 if (!pickUp(item))
                     return false;
+                picked = true;
             }
         }
+        if (picked && !settleHand())
+            return false;
         return store();
     }
 
@@ -499,22 +502,30 @@ final class FieldWork {
     }
 
     /**
-     * Shift + right click, as NUtils.takeFromEarth (takes every one of the kind around), with a
-     * time limit on the wait. Whatever ends up in the hand instead of the inventory (no room for
-     * it) goes into the inventory if it fits, else back on the ground before a store trip: with
-     * something in hand no further pickup works, and the bot would look stuck.
+     * One item off the ground exactly as the regular farmers' CollectItemsToPile does it: walk
+     * over when it is more than a tile away, then NUtils.takeFromEarth with its own waits. Only
+     * the hand check before it is added (see clearHand), and that waits for nothing unless
+     * something is in the hand.
+     *
+     * @return false (error set) when a store trip fails
+     */
+    private boolean pickUp(Gob item) throws InterruptedException {
+        if (!clearHand())
+            return false;
+        if (item.rc.dist(gui.map.player().rc) > MCache.tilesz2.x)
+            new PathFinder(item).run(gui);
+        NUtils.takeFromEarth(item);
+        return true;
+    }
+
+    /**
+     * Whatever ends up in the hand instead of the inventory (no room for it) goes into the
+     * inventory if it fits, else back on the ground before a store trip: with something in hand
+     * no further pickup works, and the bot would look stuck.
      *
      * @return false (error set) when the store trip fails
      */
-    private boolean pickUp(Gob item) throws InterruptedException {
-        if (item.rc.dist(gui.map.player().rc) > MCache.tilesz2.x)
-            new PathFinder(item).run(gui);
-        gui.map.wdgmsg("click", Coord.z, item.rc.floor(posres), 3, 0, 1, (int) item.id, item.rc.floor(posres), 0, -1);
-        FieldTasks.Gone gone = new FieldTasks.Gone(item.id, 5000);
-        NUtils.getUI().core.addTask(gone);
-        if (gone.timedOut)
-            skipped.add(item.id);
-        NUtils.getUI().core.addTask(new FieldTasks.Pause(300));
+    private boolean clearHand() throws InterruptedException {
         if (gui.vhand == null)
             return true;
         if (gui.getInventory().getNumberFreeCoord(gui.vhand) > 0) {
@@ -523,8 +534,13 @@ final class FieldWork {
         }
         NUtils.drop(gui.vhand);
         NUtils.getUI().core.addTask(new FieldTasks.Pause(300));
-        skipped.remove(item.id);
         return unloadTrip();
+    }
+
+    /** After the last pickup of a kind: a moment for an item bound for the hand to get there, then clearHand. */
+    private boolean settleHand() throws InterruptedException {
+        NUtils.getUI().core.addTask(new FieldTasks.Pause(300));
+        return clearHand();
     }
 
     /**
@@ -567,7 +583,8 @@ final class FieldWork {
                 return false;
             if (Finder.findGob(item.id) == null)
                 continue;
-            if (!pickUp(item))
+            // A head is big and the room check above counts on it having landed: settle each one.
+            if (!pickUp(item) || !settleHand())
                 return false;
         }
         stores.cutWhole(gui);
