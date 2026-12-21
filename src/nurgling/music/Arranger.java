@@ -51,11 +51,15 @@ public final class Arranger {
         /** Moved by an octave to fit the keyboard. */
         public boolean folded;
 
-        PlayNote(int key, double on, double off, boolean folded) {
+        public PlayNote(int key, double on, double off, boolean folded) {
             this.key = key;
             this.on = on;
             this.off = off;
             this.folded = folded;
+        }
+
+        public PlayNote copy() {
+            return new PlayNote(key, on, off, folded);
         }
     }
 
@@ -128,13 +132,12 @@ public final class Arranger {
         return Math.abs(t) < Math.abs(than);
     }
 
-    /** The part most likely to carry the tune: a named melody part, else the highest part with a fair share of notes. */
+    /**
+     * The part most likely to carry the tune: a part named as the melody, else the part that plays the song's top line
+     * most often (same moment, same note name in any octave). A doubling that drops out for a verse loses to the line
+     * that plays it all; among equals the higher part wins.
+     */
     public static Song.Part pickMelody(Song song) {
-        Song.Part best = null;
-        int most = 0;
-        for (Song.Part p : song.parts)
-            if (!p.drums)
-                most = Math.max(most, p.notes.size());
         for (Song.Part p : song.parts) {
             if (p.drums || p.notes.isEmpty())
                 continue;
@@ -142,11 +145,34 @@ public final class Arranger {
             if (l.contains("melody") || l.contains("lead") || l.contains("vocal") || l.contains("voice"))
                 return p;
         }
+        /* The top line: the highest note at each onset. */
+        java.util.TreeMap<Double, Integer> top = new java.util.TreeMap<>();
+        List<Song.Note> all = merged(song);
+        all.sort(Comparator.comparingDouble(n -> n.on));
+        double clusterStart = -1;
+        for (Song.Note n : all) {
+            if (clusterStart < 0 || n.on - clusterStart > CHORD_WINDOW) {
+                clusterStart = n.on;
+                top.put(clusterStart, n.pitch);
+            } else {
+                top.merge(clusterStart, n.pitch, Math::max);
+            }
+        }
+        Song.Part best = null;
+        int bestHits = -1;
         for (Song.Part p : song.parts) {
-            if (p.drums || p.notes.size() < most / 5)
+            if (p.drums || p.notes.isEmpty())
                 continue;
-            if (best == null || p.averagePitch() > best.averagePitch())
+            int hits = 0;
+            for (Song.Note n : p.notes) {
+                java.util.Map.Entry<Double, Integer> e = top.floorEntry(n.on + 1e-9);
+                if (e != null && n.on - e.getKey() <= CHORD_WINDOW && (e.getValue() - n.pitch) % 12 == 0)
+                    hits++;
+            }
+            if (hits > bestHits || (hits == bestHits && p.averagePitch() > best.averagePitch())) {
                 best = p;
+                bestHits = hits;
+            }
         }
         return best;
     }
@@ -158,6 +184,25 @@ public final class Arranger {
             if (!p.drums)
                 all.addAll(p.notes);
         return all;
+    }
+
+    /**
+     * An arrangement of notes already on the keyboard, such as hand-edited ones: same-key overlaps get their gap,
+     * too-short notes go. The notes are copied.
+     */
+    public static Arrangement fromNotes(List<PlayNote> source, int transpose, int maxPoly) {
+        List<PlayNote> out = new ArrayList<>(source.size());
+        for (PlayNote n : source)
+            if (n.key >= 0 && n.key < KEYS)
+                out.add(n.copy());
+        out.sort(Comparator.comparingDouble(n -> n.on));
+        int[] dropped = {0};
+        List<PlayNote> notes = finish(out, dropped);
+        int folded = 0;
+        for (PlayNote n : notes)
+            if (n.folded)
+                folded++;
+        return build(notes, transpose, folded, dropped[0], maxPoly);
     }
 
     public static Arrangement arrange(List<Song.Note> source, Options opt) {
@@ -240,7 +285,13 @@ public final class Arranger {
                 folded++;
         }
 
-        /* A short gap before the same key sounds again. */
+        int[] drop = {dropped};
+        List<PlayNote> notes = finish(out, drop);
+        return build(notes, transpose, folded, drop[0], maxPoly);
+    }
+
+    /** Gaps before a repeated key, then drops what got too short. {@code dropped[0]} counts the drops. */
+    private static List<PlayNote> finish(List<PlayNote> out, int[] dropped) {
         Map<Integer, PlayNote> lastOnKey = new HashMap<>();
         for (PlayNote n : out) {
             PlayNote prev = lastOnKey.put(n.key, n);
@@ -250,12 +301,15 @@ public final class Arranger {
         List<PlayNote> notes = new ArrayList<>(out.size());
         for (PlayNote n : out) {
             if (n.off - n.on < MIN_LENGTH)
-                dropped++;
+                dropped[0]++;
             else
                 notes.add(n);
         }
         notes.sort(Comparator.comparingDouble(n -> n.on));
+        return notes;
+    }
 
+    private static Arrangement build(List<PlayNote> notes, int transpose, int folded, int dropped, int maxPoly) {
         List<Event> events = new ArrayList<>(notes.size() * 2);
         double length = 0;
         for (PlayNote n : notes) {

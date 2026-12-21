@@ -29,20 +29,25 @@ public final class SongLibrary {
         return dir;
     }
 
-    /**
-     * Song file names, sorted. A folder with no songs of the user's own (nothing, or only the test song) gets the test
-     * song and the starter tunes, so there is always something to play.
-     */
+    /** Written once the starter songs are in the folder, so deleted ones don't come back. */
+    static final String STARTERS_MARKER = ".bard-starter-songs";
+
+    /** Song file names, sorted. The test song and the starter tunes are written once, the first time the folder is used. */
     public static List<String> list() {
         File dir = folder();
-        String[] names = songFiles(dir);
-        if (names.length == 0 || (names.length == 1 && names[0].equals(TEST_SONG))) {
-            if (names.length == 0)
+        File marker = new File(dir, STARTERS_MARKER);
+        if (!marker.exists()) {
+            if (!new File(dir, TEST_SONG).exists())
                 writeTestSong(new File(dir, TEST_SONG));
             StarterSongs.write(dir);
-            names = songFiles(dir);
+            try {
+                if (!marker.createNewFile())
+                    System.out.println("[Bard] starter marker already there: " + marker);
+            } catch (IOException e) {
+                System.out.println("[Bard] could not write " + marker + ": " + e);
+            }
         }
-        List<String> out = new ArrayList<>(Arrays.asList(names));
+        List<String> out = new ArrayList<>(Arrays.asList(songFiles(dir)));
         out.sort(String.CASE_INSENSITIVE_ORDER);
         return out;
     }

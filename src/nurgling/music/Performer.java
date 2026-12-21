@@ -26,8 +26,19 @@ public final class Performer {
 
     /** @return true when the song played to the end, false when the keyboard closed first. */
     public static boolean perform(Keyboard kb, Arranger.Arrangement arr) throws InterruptedException {
+        return perform(kb, arr, Keyboard.now() + START_DELAY, false);
+    }
+
+    /**
+     * Plays in a band: the song starts at the shared wall-clock time {@code t0}, and the clock never moves. Notes this
+     * player is too late for are skipped, so it stays with the others.
+     */
+    public static boolean performInBand(Keyboard kb, Arranger.Arrangement arr, double t0) throws InterruptedException {
+        return perform(kb, arr, t0, true);
+    }
+
+    private static boolean perform(Keyboard kb, Arranger.Arrangement arr, double t0, boolean keepTime) throws InterruptedException {
         List<Arranger.Event> ev = arr.events;
-        double t0 = Keyboard.now() + START_DELAY;
         Set<Integer> held = new HashSet<>();
         int i = 0, resyncs = 0;
         double lastStamp = 0;
@@ -38,8 +49,17 @@ public final class Performer {
                 double now = Keyboard.now();
                 double late = now - (t0 + ev.get(i).t);
                 if (late > RESYNC) {
-                    t0 += late;
                     resyncs++;
+                    if (keepTime) {
+                        /* Skip the notes that are long past; release what they leave held at once. */
+                        while (i < ev.size() && now - (t0 + ev.get(i).t) > RESYNC) {
+                            Arranger.Event e = ev.get(i++);
+                            if (!e.play && held.remove(e.key))
+                                kb.stop(e.key, Math.max(now, lastStamp + 0.01));
+                        }
+                        continue;
+                    }
+                    t0 += late;
                 }
                 while (i < ev.size() && t0 + ev.get(i).t <= now + LEAD) {
                     Arranger.Event e = ev.get(i++);
