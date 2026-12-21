@@ -6,11 +6,13 @@ import nurgling.NUtils;
 import nurgling.actions.*;
 import nurgling.areas.NArea;
 import nurgling.areas.NContext;
+import nurgling.i18n.L10n;
 import nurgling.tasks.WaitForBurnout;
 import nurgling.tools.Container;
 import nurgling.tools.Finder;
 import nurgling.tools.NAlias;
 import nurgling.widgets.Specialisation;
+import nurgling.widgets.nsettings.FineryForgeSettings;
 
 import java.util.ArrayList;
 
@@ -78,6 +80,19 @@ public class FFAction implements Action {
                     new DropTargets(containers, new NAlias("Dross")).run(gui);
                     new Forging(containers, context).run(gui);
                     new FreeInventory2(context).run(gui);
+
+                    // A lit batch needs the character awake 9 minutes later to save its blooms:
+                    // with energy low, end here, before new bars go in, rather than at auto-logout.
+                    int minEnergy = FineryForgeSettings.minEnergy();
+                    double energy = NUtils.getEnergy();
+                    if (minEnergy > 0 && energy >= 0 && energy * 10000 < minEnergy)
+                    {
+                        String now = String.valueOf((int) (energy * 10000));
+                        System.out.println("[FFAction] energy " + now + " below " + minEnergy + ", no new batch");
+                        gui.msg(L10n.get("fforge.stopped_low_energy", now, String.valueOf(minEnergy)));
+                        return Results.SUCCESS();
+                    }
+
                     res = new FillContainers(containers, "Bar of Cast Iron", context).run(gui);
                     ArrayList<Container> forFuel = new ArrayList<>();
 

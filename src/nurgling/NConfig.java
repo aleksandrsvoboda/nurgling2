@@ -308,6 +308,8 @@ public class NConfig
         autoLogoutThreshold,
         autoLogoutCountdown,
         autoLogoutDelay,
+        // Finery forge bot: no new batch below this energy (0 = off)
+        ffMinEnergy,
         // Bot path display
         showBotPathOnMinimap,
         showBotPathOnGround,
@@ -836,6 +838,9 @@ public class NConfig
         conf.put(Key.autoLogoutThreshold, 0);    // Energy threshold (0 = disabled)
         conf.put(Key.autoLogoutCountdown, 30);   // Countdown seconds before logout
         conf.put(Key.autoLogoutDelay, 60);       // Delay seconds when user clicks delay
+
+        // Finery forge bot: no new batch below this energy (0 = off)
+        conf.put(Key.ffMinEnergy, 3000);
 
         // Bot path display
         conf.put(Key.showBotPathOnMinimap, false);
