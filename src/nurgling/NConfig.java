@@ -337,7 +337,15 @@ public class NConfig
         // Localization
         language,
         // Calculators window: cheese rack calculator rows and stage-hour overrides (JSON string)
-        cheeseRackCalculator
+        cheeseRackCalculator,
+        // Bard bot: last song, part ("" = auto melody, "*" = all parts), instrument, transpose ("auto" or semitones), tempo %, loop, play all songs
+        bardSong,
+        bardPart,
+        bardInstrument,
+        bardTranspose,
+        bardTempo,
+        bardLoop,
+        bardPlayAll
     }
 
     public enum BBDisplayMode
@@ -406,6 +414,13 @@ public class NConfig
         conf.put(Key.show_drag_menu, true);
         conf.put(Key.discordWebhookUrl, "");
         conf.put(Key.cheeseRackCalculator, "");
+        conf.put(Key.bardSong, "");
+        conf.put(Key.bardPart, "");
+        conf.put(Key.bardInstrument, "Any");
+        conf.put(Key.bardTranspose, "auto");
+        conf.put(Key.bardTempo, 100);
+        conf.put(Key.bardLoop, false);
+        conf.put(Key.bardPlayAll, false);
         conf.put(Key.showGrid, false);
         conf.put(Key.showView, false);
         conf.put(Key.showTreeIcons, true);

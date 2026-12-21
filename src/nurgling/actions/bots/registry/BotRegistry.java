@@ -348,6 +348,7 @@ public class BotRegistry {
                     "Harvests and replants " + c.getValue() + " fields of any size, block by block, walking to the seed and put areas whenever the inventory fills. Uses the same areas as the regular " + c.getValue() + " farmer. Every " + c.getValue() + " crop area is farmed. Testing.",
                     false, true, nurgling.actions.bots.largefields.LargeFieldFarmer.class, c.getKey(), false, Map.of("crop", c.getKey())));
         bots.add(new BotDescriptor("collect_silkworm_eggs_by_quality", BotDescriptor.BotType.TOOLS, "Collect Best Silkworm Eggs", "Collects highest quality silkworm eggs from containers in selected area. Considers individual egg quality within stacks.", false, true, CollectHighestQualitySilkwormEggs.class, "test35", false));
+        bots.add(new BotDescriptor("bard", BotDescriptor.BotType.TOOLS, "bot.bard.title", "bot.bard.desc", false, true, nurgling.actions.bots.Bard.class, "bard", false));
 
         // BOT MENU GROUPS: sub-headings inside each folder. Groups appear in the order they are
         // first named here; bots inside a group are sorted by name. A bot left out lands in its
@@ -390,7 +391,7 @@ public class BotRegistry {
         for (String id : nurgling.actions.bots.largefields.LargeFieldFarmer.crops().keySet())
             largeFields.add("lf_" + id);
         group("large_fields", largeFields.toArray(new String[0]));
-        group("tools", "chunknav_navigator", "test2", "collect_silkworm_eggs_by_quality");
+        group("tools", "chunknav_navigator", "test2", "collect_silkworm_eggs_by_quality", "bard");
         group("developer", "test1", "test4", "test5", "test7", "test8", "test9", "test12", "lanternstand_probe", "cheeserack_probe", "navstresstest");
     }
 
