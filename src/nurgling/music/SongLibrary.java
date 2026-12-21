@@ -29,20 +29,30 @@ public final class SongLibrary {
         return dir;
     }
 
-    /** Song file names, sorted. An empty folder gets the test song, so there is always something to try. */
+    /**
+     * Song file names, sorted. A folder with no songs of the user's own (nothing, or only the test song) gets the test
+     * song and the starter tunes, so there is always something to play.
+     */
     public static List<String> list() {
         File dir = folder();
+        String[] names = songFiles(dir);
+        if (names.length == 0 || (names.length == 1 && names[0].equals(TEST_SONG))) {
+            if (names.length == 0)
+                writeTestSong(new File(dir, TEST_SONG));
+            StarterSongs.write(dir);
+            names = songFiles(dir);
+        }
+        List<String> out = new ArrayList<>(Arrays.asList(names));
+        out.sort(String.CASE_INSENSITIVE_ORDER);
+        return out;
+    }
+
+    private static String[] songFiles(File dir) {
         String[] names = dir.list((d, n) -> {
             String l = n.toLowerCase(Locale.ROOT);
             return l.endsWith(".mid") || l.endsWith(".midi");
         });
-        if (names == null || names.length == 0) {
-            writeTestSong(new File(dir, TEST_SONG));
-            names = dir.list((d, n) -> n.equals(TEST_SONG));
-        }
-        List<String> out = new ArrayList<>(names == null ? List.of() : Arrays.asList(names));
-        out.sort(String.CASE_INSENSITIVE_ORDER);
-        return out;
+        return names == null ? new String[0] : names;
     }
 
     public static Song load(String fileName) throws IOException, InvalidMidiDataException {
