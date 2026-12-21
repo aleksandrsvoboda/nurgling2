@@ -3,12 +3,9 @@ package nurgling.music;
 import javax.sound.midi.InvalidMidiDataException;
 import javax.sound.midi.MetaMessage;
 import javax.sound.midi.MidiEvent;
-import javax.sound.midi.MidiSystem;
 import javax.sound.midi.Sequence;
 import javax.sound.midi.ShortMessage;
 import javax.sound.midi.Track;
-import java.io.File;
-import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -78,18 +75,13 @@ final class StarterSongs {
         return t;
     }
 
-    /** Writes every starter tune that is not in {@code dir} yet. */
-    static void write(File dir) {
-        for (Map.Entry<String, Tune> e : tunes().entrySet()) {
-            File f = new File(dir, e.getKey() + ".mid");
-            if (f.exists())
-                continue;
-            try {
-                MidiSystem.write(sequence(e.getKey(), e.getValue()), 0, f);
-            } catch (InvalidMidiDataException | IOException | IllegalArgumentException ex) {
-                System.out.println("[Bard] could not write " + f.getName() + ": " + ex);
-            }
-        }
+    /** Every starter song by file name (without .mid), the one-part tunes first, then the band songs. */
+    static Map<String, Sequence> all() throws InvalidMidiDataException {
+        Map<String, Sequence> out = new LinkedHashMap<>();
+        for (Map.Entry<String, Tune> e : tunes().entrySet())
+            out.put(e.getKey(), sequence(e.getKey(), e.getValue()));
+        out.putAll(BandSongs.songs());
+        return out;
     }
 
     static Sequence sequence(String name, Tune tune) throws InvalidMidiDataException {

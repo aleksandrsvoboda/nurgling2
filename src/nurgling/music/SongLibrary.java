@@ -10,10 +10,17 @@ import javax.sound.midi.ShortMessage;
 import javax.sound.midi.Track;
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 /** The songs folder: {@code <Haven and Hearth>/songs}, holding .mid files. */
 public final class SongLibrary {
@@ -29,27 +36,55 @@ public final class SongLibrary {
         return dir;
     }
 
-    /** Written once the starter songs are in the folder, so deleted ones don't come back. */
+    /** Lists the starter songs already written into the folder, one name a line, so deleted ones don't come back. */
     static final String STARTERS_MARKER = ".bard-starter-songs";
 
-    /** Song file names, sorted. The test song and the starter tunes are written once, the first time the folder is used. */
+    /** Song file names, sorted. Starter songs not written before (the test song included) are written first. */
     public static List<String> list() {
         File dir = folder();
-        File marker = new File(dir, STARTERS_MARKER);
-        if (!marker.exists()) {
-            if (!new File(dir, TEST_SONG).exists())
-                writeTestSong(new File(dir, TEST_SONG));
-            StarterSongs.write(dir);
-            try {
-                if (!marker.createNewFile())
-                    System.out.println("[Bard] starter marker already there: " + marker);
-            } catch (IOException e) {
-                System.out.println("[Bard] could not write " + marker + ": " + e);
-            }
-        }
+        writeStarters(dir);
         List<String> out = new ArrayList<>(Arrays.asList(songFiles(dir)));
         out.sort(String.CASE_INSENSITIVE_ORDER);
         return out;
+    }
+
+    private static void writeStarters(File dir) {
+        Path marker = new File(dir, STARTERS_MARKER).toPath();
+        Set<String> done = new HashSet<>();
+        try {
+            if (Files.exists(marker))
+                done.addAll(Files.readAllLines(marker, StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            System.out.println("[Bard] could not read " + marker + ": " + e);
+            return;
+        }
+        List<String> written = new ArrayList<>();
+        if (!done.contains(TEST_SONG)) {
+            File f = new File(dir, TEST_SONG);
+            if (!f.exists())
+                writeTestSong(f);
+            written.add(TEST_SONG);
+        }
+        try {
+            for (Map.Entry<String, Sequence> e : StarterSongs.all().entrySet()) {
+                String file = e.getKey() + ".mid";
+                if (done.contains(file))
+                    continue;
+                File f = new File(dir, file);
+                if (!f.exists())
+                    MidiSystem.write(e.getValue(), e.getValue().getTracks().length > 1 ? 1 : 0, f);
+                written.add(file);
+            }
+        } catch (InvalidMidiDataException | IOException e) {
+            System.out.println("[Bard] could not write the starter songs: " + e);
+        }
+        if (written.isEmpty())
+            return;
+        try {
+            Files.write(marker, written, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        } catch (IOException e) {
+            System.out.println("[Bard] could not write " + marker + ": " + e);
+        }
     }
 
     private static String[] songFiles(File dir) {
