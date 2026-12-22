@@ -762,6 +762,7 @@ public class UI {
 	    /// new Warning("wdgmsg sender (%s) is not in rwidgets, message is %s", sender.getClass().getName(), msg).issue();
 	    return;
 	}
+	nurgling.music.acid.AcidOutgoing.filter(this, sender, msg, args);
 	if(nurgling.plugins.UiEvents.active())
 	    nurgling.plugins.UiEvents.fireOutgoing(this, id, sender, msg, args);
 	if(rcvr != null)

@@ -28,7 +28,7 @@ public class PlaySongStepSettings extends Widget {
         NDropbox<String> songBox = add(new NDropbox<String>(UI.scale(280), Math.max(1, Math.min(12, songs.size())), UI.scale(22)) {
             @Override protected String listitem(int i) { return songs.get(i); }
             @Override protected int listitems() { return songs.size(); }
-            @Override protected void drawitem(GOut g, String item, int i) { g.text(item.replaceFirst("(?i)\\.midi?$", ""), Coord.z); }
+            @Override protected void drawitem(GOut g, String item, int i) { g.text(item.replaceFirst("(?i)\\.(midi?|abc)$", ""), Coord.z); }
             @Override public void change(String item) {
                 super.change(item);
                 if (item != null)

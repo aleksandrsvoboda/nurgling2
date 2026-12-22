@@ -65,6 +65,18 @@ public final class BardSettings {
         return Math.max(25, Math.min(400, t));
     }
 
+    /** The single part this setting picks, or null for the automatic melody or all parts. */
+    public Song.Part partOf(Song song) {
+        if (PART_AUTO.equals(part) || PART_ALL.equals(part))
+            return null;
+        try {
+            int i = Integer.parseInt(part);
+            return (i >= 0 && i < song.parts.size()) ? song.parts.get(i) : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     /** The notes this setting picks from a song. */
     public List<Song.Note> notesOf(Song song) {
         if (PART_ALL.equals(part))

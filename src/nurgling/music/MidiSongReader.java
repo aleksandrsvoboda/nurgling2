@@ -21,6 +21,10 @@ import java.util.TreeMap;
 
 /** Reads a Standard MIDI File into a {@link Song}: one part per (track, channel) that has notes. */
 public final class MidiSongReader {
+    private static final int META_TEXT = 0x01;
+    /** A marker; "loop end" marks where a song loops (see {@link MidiWriter}). */
+    private static final int META_MARKER = 0x06;
+    public static final String LOOP_END = "loop end";
     private static final int META_TRACK_NAME = 0x03;
     private static final int META_TEMPO = 0x51;
     private static final int DRUM_CHANNEL = 9;
@@ -48,6 +52,8 @@ public final class MidiSongReader {
         TickClock clock = new TickClock(seq);
         int[] program = new int[16];
         List<Song.Part> parts = new ArrayList<>();
+        String text = null;
+        double loopEnd = -1;
         Track[] tracks = seq.getTracks();
         for (int ti = 0; ti < tracks.length; ti++) {
             Track track = tracks[ti];
@@ -63,6 +69,10 @@ public final class MidiSongReader {
                 lastTick = Math.max(lastTick, tick);
                 if (msg instanceof MetaMessage) {
                     MetaMessage mm = (MetaMessage) msg;
+                    if (mm.getType() == META_MARKER && LOOP_END.equals(new String(mm.getData(), StandardCharsets.ISO_8859_1).trim()))
+                        loopEnd = Math.max(loopEnd, clock.seconds(tick));
+                    if (mm.getType() == META_TEXT && text == null)
+                        text = new String(mm.getData(), StandardCharsets.ISO_8859_1).trim();
                     if (mm.getType() == META_TRACK_NAME && trackName == null) {
                         String s = new String(mm.getData(), StandardCharsets.ISO_8859_1).trim();
                         if (!s.isEmpty())
@@ -79,22 +89,25 @@ public final class MidiSongReader {
                     program[ch] = sm.getData1();
                 } else if (cmd == ShortMessage.NOTE_ON && sm.getData2() > 0) {
                     firstProgram.putIfAbsent(ch, program[ch]);
-                    open.computeIfAbsent(ch * 128 + sm.getData1(), k -> new ArrayDeque<>()).addLast(tick);
+                    open.computeIfAbsent(ch * 128 + sm.getData1(), k -> new ArrayDeque<>()).addLast((tick << 7) | sm.getData2());
                 } else if (cmd == ShortMessage.NOTE_OFF || cmd == ShortMessage.NOTE_ON) {
                     ArrayDeque<Long> q = open.get(ch * 128 + sm.getData1());
                     if (q != null && !q.isEmpty()) {
-                        long on = q.pollFirst();
+                        long packed = q.pollFirst();
+                        long on = packed >>> 7;
                         byChannel.computeIfAbsent(ch, k -> new ArrayList<>())
-                                .add(new Song.Note(sm.getData1(), clock.seconds(on), clock.seconds(tick)));
+                                .add(new Song.Note(sm.getData1(), clock.seconds(on), clock.seconds(tick), (int) (packed & 127)));
                     }
                 }
             }
-            /* A note never released lasts to the end of its track. */
+            /* A note never released lasts to the end of its track. Open notes are kept as (tick << 7) | velocity. */
             for (Map.Entry<Integer, ArrayDeque<Long>> e : open.entrySet()) {
                 int ch = e.getKey() / 128, pitch = e.getKey() % 128;
-                for (long on : e.getValue())
+                for (long packed : e.getValue()) {
+                    long on = packed >>> 7;
                     byChannel.computeIfAbsent(ch, k -> new ArrayList<>())
-                            .add(new Song.Note(pitch, clock.seconds(on), clock.seconds(Math.max(on + 1, lastTick))));
+                            .add(new Song.Note(pitch, clock.seconds(on), clock.seconds(Math.max(on + 1, lastTick)), (int) (packed & 127)));
+                }
             }
             for (Map.Entry<Integer, List<Song.Note>> e : byChannel.entrySet()) {
                 int ch = e.getKey();
@@ -106,7 +119,7 @@ public final class MidiSongReader {
                 parts.add(new Song.Part(label, firstProgram.getOrDefault(ch, 0), ch == DRUM_CHANNEL, notes));
             }
         }
-        return new Song(name, parts);
+        return new Song(name, parts, text, loopEnd);
     }
 
     /** MIDI ticks to seconds, following every tempo change in the file. */

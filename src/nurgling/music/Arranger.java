@@ -50,6 +50,10 @@ public final class Arranger {
         public double off;
         /** Moved by an octave to fit the keyboard. */
         public boolean folded;
+        /** Played harder (MIDI velocity 100 and up, or an accented sequencer step): a 303 accent. */
+        public boolean accent;
+        /** Runs straight into the next note (they overlapped): a 303 slides into it. */
+        public boolean tieNext;
 
         public PlayNote(int key, double on, double off, boolean folded) {
             this.key = key;
@@ -59,7 +63,10 @@ public final class Arranger {
         }
 
         public PlayNote copy() {
-            return new PlayNote(key, on, off, folded);
+            PlayNote c = new PlayNote(key, on, off, folded);
+            c.accent = accent;
+            c.tieNext = tieNext;
+            return c;
         }
     }
 
@@ -67,11 +74,15 @@ public final class Arranger {
         public final double t;
         public final boolean play;
         public final int key;
+        /** On a play: the note is accented. On a stop: the note slides into the next one. */
+        public final boolean accent, tie;
 
-        Event(double t, boolean play, int key) {
+        Event(double t, boolean play, int key, boolean accent, boolean tie) {
             this.t = t;
             this.play = play;
             this.key = key;
+            this.accent = accent;
+            this.tie = tie;
         }
     }
 
@@ -210,8 +221,11 @@ public final class Arranger {
         double speed = opt.tempo > 0 ? opt.tempo : 1.0;
 
         List<PlayNote> mapped = new ArrayList<>(source.size());
-        for (Song.Note n : source)
-            mapped.add(new PlayNote(n.pitch, n.on / speed, n.off / speed, false));
+        for (Song.Note n : source) {
+            PlayNote pn = new PlayNote(n.pitch, n.on / speed, n.off / speed, false);
+            pn.accent = n.velocity >= 100;
+            mapped.add(pn);
+        }
         mapped.sort(Comparator.comparingDouble((PlayNote n) -> n.on).thenComparing((a, b) -> Integer.compare(b.key, a.key)));
         int folded = 0, dropped = 0;
 
@@ -263,7 +277,11 @@ public final class Arranger {
             active.sort(Comparator.comparingDouble(a -> a.on));
             while (!active.isEmpty() && active.size() + keep.size() > maxPoly) {
                 PlayNote a = active.remove(0);
-                a.off = Math.min(a.off, start);
+                if (a.off > start) {
+                    /* Still sounding when the next note starts: legato. */
+                    a.off = start;
+                    a.tieNext = true;
+                }
             }
             for (PlayNote n : keep) {
                 out.add(n);
@@ -290,6 +308,16 @@ public final class Arranger {
         return build(notes, transpose, folded, drop[0], maxPoly);
     }
 
+    /** An arrangement of exactly these notes, as they are: the sequencer's bars, whose ties must stay exact. */
+    public static Arrangement exact(List<PlayNote> source, int maxPoly) {
+        List<PlayNote> notes = new ArrayList<>(source.size());
+        for (PlayNote n : source)
+            if (n.key >= 0 && n.key < KEYS && n.off > n.on)
+                notes.add(n.copy());
+        notes.sort(Comparator.comparingDouble(n -> n.on));
+        return build(notes, 0, 0, 0, maxPoly);
+    }
+
     /** Gaps before a repeated key, then drops what got too short. {@code dropped[0]} counts the drops. */
     private static List<PlayNote> finish(List<PlayNote> out, int[] dropped) {
         Map<Integer, PlayNote> lastOnKey = new HashMap<>();
@@ -313,8 +341,8 @@ public final class Arranger {
         List<Event> events = new ArrayList<>(notes.size() * 2);
         double length = 0;
         for (PlayNote n : notes) {
-            events.add(new Event(n.on, true, n.key));
-            events.add(new Event(n.off, false, n.key));
+            events.add(new Event(n.on, true, n.key, n.accent, false));
+            events.add(new Event(n.off, false, n.key, false, n.tieNext));
             length = Math.max(length, n.off);
         }
         events.sort((a, b) -> a.t != b.t ? Double.compare(a.t, b.t) : Boolean.compare(a.play, b.play));
