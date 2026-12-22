@@ -68,6 +68,10 @@ public class Bard implements Action {
                     s = new BardSettings();
                     s.tempo = set.tempo;
                 }
+                /* A song saved by the Acid Sequencer carries its knobs: play it the way it was made. */
+                nurgling.music.acid.AcidKnobs knobs = nurgling.music.acid.AcidKnobs.fromText(song.text);
+                if (knobs != null)
+                    knobs.save();
                 Arranger.Arrangement arr = Arranger.arrange(s.notesOf(song), s.options(kb.maxPoly));
                 if (arr.notes.isEmpty())
                     continue;

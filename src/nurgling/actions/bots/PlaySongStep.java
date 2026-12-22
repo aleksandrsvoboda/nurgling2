@@ -49,6 +49,9 @@ public class PlaySongStep implements Action {
         Results r = open.run(gui);
         if (!r.IsSuccess())
             return r;
+        nurgling.music.acid.AcidKnobs knobs = nurgling.music.acid.AcidKnobs.fromText(song.text);
+        if (knobs != null)
+            knobs.save();
         Arranger.Arrangement arr = Arranger.arrange(set.notesOf(song), set.options(open.keyboard.maxPoly));
         for (int i = 0; i < times; i++)
             if (!Performer.perform(open.keyboard, arr))

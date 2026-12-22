@@ -5,10 +5,11 @@ package nurgling.music.acid;
  * hear notes a few milliseconds shorter.
  *
  * <ul>
- * <li><b>Acid</b> is in a note's length: (end - start) mod {@link #DQ} lands in level {@link #CODE_A} or
- * {@link #CODE_B} of {@link #LEVELS}, alternating note by note. A listener takes a player as acid after
- * {@link #ON_STREAK} such notes in a row, and back after {@link #OFF_MISSES} notes without. A random player
- * matches by chance about once in 30,000 notes.</li>
+ * <li><b>Acid and the knobs</b> are in note lengths: (end - start) mod {@link #DQ} lands in one of {@link #LEVELS}
+ * levels, a 4-bit code per note. Notes go in frames of {@link #FRAME}: {@link #CODE_A}, {@link #CODE_B}, then the
+ * five knobs and a saw/square bit with a 3-bit checksum (see {@link AcidKnobs}). A listener takes a player as acid
+ * after two good frames in a row and uses that player's knobs; two frames' worth of notes without one, and the
+ * player is back to the plain instrument.</li>
  * <li><b>Accent</b> is in the gap between note starts: (start - previous start) mod {@link #AQ} near the middle
  * means accent, near 0 means none. It moves a start by at most 3.9 ms.</li>
  * <li><b>Slide</b> needs no tag: a note whose start meets the previous note's end ({@link #TIE}) slides.</li>
@@ -18,13 +19,14 @@ package nurgling.music.acid;
 public final class AcidTag {
     public static final double DQ = 1.0 / 32;
     public static final int LEVELS = 16;
+    /** The frame's two sync codes. */
     public static final int CODE_A = 5, CODE_B = 11;
+    public static final int FRAME = 8;
     public static final double AQ = 1.0 / 256;
     /** A tagged note ends at least this long before its stop time, so no tagged note looks tied. */
     public static final double MIN_GAP = 0.012;
     /** A start within this of the previous end is a tie (slide). */
     public static final double TIE = 0.005;
-    public static final int ON_STREAK = 4, OFF_MISSES = 2;
 
     private AcidTag() {
     }

@@ -92,6 +92,7 @@ public final class AcidHook {
                 if (ne > 0)
                     n.end(ne);
                 if (!chordLower) {
+                    v.knobs(own ? AcidKnobs.current() : p.detector.knobs());
                     v.noteOn(key, ns, accent);
                     p.prevKey = key;
                 }

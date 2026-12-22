@@ -62,6 +62,15 @@ public final class AcidVoice extends Sprite implements Audio.CS {
         slot.add(player);
     }
 
+    /** The player's knobs (null: keep the instrument's preset); applied on the audio thread before the next sample. */
+    private volatile AcidKnobs knobs = null;
+    private AcidKnobs applied = null;
+
+    void knobs(AcidKnobs k) {
+        if (k != null)
+            knobs = k;
+    }
+
     /** Legato is decided as the note plays: a gate still up (the last note not yet ended, or tied) means slide. */
     void noteOn(int key, double ns, boolean accent) {
         syncStart();
@@ -88,6 +97,11 @@ public final class AcidVoice extends Sprite implements Audio.CS {
 
     @Override
     public int get(double[][] buf, int ns) {
+        AcidKnobs k = knobs;
+        if (synth != null && k != null && !k.equals(applied)) {
+            k.apply(synth);
+            applied = k;
+        }
         double rnow = System.currentTimeMillis() / 1000.0 - start;
         int nch = buf.length;
         int pos = 0;

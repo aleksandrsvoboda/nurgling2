@@ -38,18 +38,27 @@ public final class MidiWriter {
 
     /** Writes the notes, shifted so the first starts at 0. */
     public static void write(File f, String trackName, List<Song.Note> notes) throws IOException {
+        write(f, trackName, notes, null);
+    }
+
+    /** As {@link #write(File, String, List)}, with a text event (such as the acid knobs) at the start; null for none. */
+    public static void write(File f, String trackName, List<Song.Note> notes, String text) throws IOException {
         try {
             Sequence seq = new Sequence(Sequence.PPQ, PPQ);
             Track t = seq.createTrack();
             byte[] nm = trackName.getBytes(StandardCharsets.ISO_8859_1);
             t.add(new MidiEvent(new MetaMessage(0x03, nm, nm.length), 0));
+            if (text != null) {
+                byte[] tx = text.getBytes(StandardCharsets.ISO_8859_1);
+                t.add(new MidiEvent(new MetaMessage(0x01, tx, tx.length), 0));
+            }
             double first = Double.MAX_VALUE;
             for (Song.Note n : notes)
                 first = Math.min(first, n.on);
             for (Song.Note n : notes) {
                 long on = Math.round((n.on - first) * 1000), off = Math.max(on + 1, Math.round((n.off - first) * 1000));
                 int pitch = Math.max(0, Math.min(127, n.pitch));
-                t.add(new MidiEvent(new ShortMessage(ShortMessage.NOTE_ON, 0, pitch, 90), on));
+                t.add(new MidiEvent(new ShortMessage(ShortMessage.NOTE_ON, 0, pitch, Math.max(1, Math.min(127, n.velocity))), on));
                 t.add(new MidiEvent(new ShortMessage(ShortMessage.NOTE_OFF, 0, pitch, 0), off));
             }
             MidiSystem.write(seq, 0, f);

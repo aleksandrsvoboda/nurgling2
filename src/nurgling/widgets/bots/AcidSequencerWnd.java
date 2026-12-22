@@ -13,41 +13,64 @@ import haven.UI;
 import haven.Widget;
 import haven.Window;
 import nurgling.NConfig;
+import nurgling.NGameUI;
 import nurgling.NStyle;
+import nurgling.NUtils;
+import nurgling.actions.Action;
+import nurgling.actions.Results;
 import nurgling.i18n.L10n;
+import nurgling.music.Arranger;
 import nurgling.music.Instruments;
+import nurgling.music.Keyboard;
+import nurgling.music.MidiWriter;
+import nurgling.music.OpenKeyboard;
+import nurgling.music.Performer;
+import nurgling.music.Song;
+import nurgling.music.acid.AcidKnobs;
 import nurgling.music.acid.AcidPattern;
+import nurgling.sessions.BotExecutor;
+import nurgling.tasks.WaitUntilTime;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.awt.Color;
+import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Random;
 
 /**
- * A 303-style step sequencer: four patterns of 16 steps (note, octave up/down, accent, slide), a tempo, and Play. The
- * Acid Sequencer bot loops the pattern on your instrument while this window is open.
+ * A 303-style step sequencer and the 303's knobs. Four patterns of 16 steps (note, octave up/down, accent, slide), a
+ * chain of patterns, a tempo. It is a window of its own: Play starts a background player that loops the chain (or the
+ * pattern being edited) on your instrument, Stop ends it. Save as song writes the chain into the songs folder, with
+ * accents, slides and the knobs, for Bard and Band to play later.
  */
 public class AcidSequencerWnd extends Window {
     private static final String[] NOTE_NAMES = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
     private static final Color CELL = new Color(40, 52, 54), CELL_ALT = new Color(52, 66, 68), OFF = new Color(30, 34, 35);
     private static final Color SHARP_ROW = new Color(30, 38, 40);
-    private static final Color NOTE = new Color(240, 140, 50), ACCENT = new Color(255, 80, 60), TOGGLE = new Color(126, 198, 194);
+    private static final Color NOTE = new Color(240, 140, 50), ACCENT = new Color(255, 80, 60);
+    /** How long before a bar starts to build it and start sending it. */
+    private static final double PREPARE = 0.35;
 
-    public volatile boolean closed = false;
     public volatile boolean playing = false;
     private final AcidPattern[] patterns = new AcidPattern[4];
     private volatile int slot = 0;
     private volatile int bpm;
     private volatile String instrument = Instruments.ANY;
-    /** Set by the bot: when the current bar started (wall clock) and its tempo, for the playhead. */
+    private volatile String chain;
+    private final AcidKnobs knobs = AcidKnobs.current();
+    /** Set by the player: when the current bar started (wall clock), its tempo and which pattern it plays, for the playhead. */
     private volatile double barStart = -1, barBpm = 120;
+    private volatile int barSlot = -1;
+    private Thread player = null;
 
     private final Label status;
-    private final Button playBtn;
-    private final TextEntry lengthEntry;
+    private final Button playBtn, waveBtn;
+    private final TextEntry lengthEntry, nameEntry, repeatEntry;
     private final List<Button> slotButtons = new ArrayList<>();
 
     public AcidSequencerWnd() {
@@ -55,23 +78,45 @@ public class AcidSequencerWnd extends Window {
         load();
         Grid grid = add(new Grid(), Coord.z);
 
-        Widget prev = add(new Label(L10n.get("acidseq.pattern")), grid.pos("bl").add(UI.scale(0, 10)));
+        /* The 303's knobs, heard by you at once and by Nurgling listeners within a few notes. */
+        Widget prev = null;
+        String[] knobNames = {L10n.get("acidseq.cutoff"), L10n.get("acidseq.resonance"), L10n.get("acidseq.envmod"), L10n.get("acidseq.decay"), L10n.get("acidseq.accent")};
+        for (int k = 0; k < AcidKnobs.COUNT; k++) {
+            final int knob = k;
+            AcidKnob w = new AcidKnob(knobNames[k], () -> knobs.v[knob], v -> {
+                knobs.set(knob, v);
+                knobs.save();
+            });
+            prev = add(w, prev == null ? grid.pos("bl").add(UI.scale(4, 10)) : prev.pos("ur").add(UI.scale(14, 0)));
+        }
+        waveBtn = add(new Button(UI.scale(80), "", () -> {
+            knobs.square = !knobs.square;
+            knobs.save();
+            showWave();
+        }), prev.pos("ur").add(UI.scale(18, 6)));
+        showWave();
+        Widget knobRow = prev;
+
+        /* Patterns: the buttons share one row. */
+        Label pl = add(new Label(L10n.get("acidseq.pattern")), Coord.of(0, knobRow.pos("bl").y + UI.scale(14)));
+        int by = pl.c.y - UI.scale(4);
+        int bx = pl.pos("ur").x + UI.scale(6);
         for (int i = 0; i < patterns.length; i++) {
             final int s = i;
-            Button b = add(new Button(UI.scale(30), String.valueOf((char) ('A' + i)), () -> pick(s)), prev.pos("ur").add(UI.scale(6, -3)));
+            Button b = add(new Button(UI.scale(30), String.valueOf((char) ('A' + i)), () -> pick(s)), Coord.of(bx, by));
             slotButtons.add(b);
-            prev = b;
+            bx = b.pos("ur").x + UI.scale(6);
         }
-        prev = add(new Button(UI.scale(90), L10n.get("acidseq.random"), () -> {
+        Button rnd = add(new Button(UI.scale(90), L10n.get("acidseq.random"), () -> {
             patterns[slot] = AcidPattern.random(new Random());
             save();
-        }), prev.pos("ur").add(UI.scale(12, 0)));
+        }), Coord.of(bx + UI.scale(8), by));
         add(new Button(UI.scale(70), L10n.get("acidseq.clear"), () -> {
             patterns[slot] = new AcidPattern();
             save();
-        }), prev.pos("ur").add(UI.scale(6, 0)));
+        }), rnd.pos("ur").add(UI.scale(6, 0)));
 
-        prev = add(new Label(L10n.get("acidseq.bpm")), grid.pos("bl").add(UI.scale(0, 44)));
+        prev = add(new Label(L10n.get("acidseq.bpm")), Coord.of(0, by + UI.scale(36)));
         TextEntry bpmEntry = add(new TextEntry(UI.scale(50), String.valueOf(bpm)) {
             @Override protected void changed() {
                 super.changed();
@@ -105,13 +150,35 @@ public class AcidSequencerWnd extends Window {
         }, il.pos("ur").add(UI.scale(8, 0)));
         inst.sel = Instruments.ANY;
 
-        CheckBox acid = add(new CheckBox(L10n.get("acid.play_as_acid")), prev.pos("bl").add(UI.scale(0, 14)));
+        /* The chain: pattern letters played in turn, e.g. AABA. Empty plays the pattern being edited. */
+        prev = add(new Label(L10n.get("acidseq.chain")), prev.pos("bl").add(UI.scale(0, 14)));
+        TextEntry chainEntry = add(new TextEntry(UI.scale(120), chain) {
+            @Override protected void changed() {
+                super.changed();
+                chain = cleanChain(text());
+                NConfig.set(NConfig.Key.acidChain, chain);
+            }
+        }, prev.pos("ur").add(UI.scale(8, 0)));
+        add(new Label(L10n.get("acidseq.chain_hint")), chainEntry.pos("ur").add(UI.scale(10, 0)));
+
+        /* Save the chain as a song for Bard and Band. */
+        prev = add(new Label(L10n.get("acidseq.song_name")), prev.pos("bl").add(UI.scale(0, 14)));
+        nameEntry = add(new TextEntry(UI.scale(150), L10n.get("acidseq.default_name")), prev.pos("ur").add(UI.scale(8, 0)));
+        Label rl = add(new Label(L10n.get("acidseq.repeat")), nameEntry.pos("ur").add(UI.scale(12, 0)));
+        repeatEntry = add(new TextEntry(UI.scale(36), "4"), rl.pos("ur").add(UI.scale(6, 0)));
+        add(new Button(UI.scale(110), L10n.get("bard.save_edit"), this::saveSong), repeatEntry.pos("ur").add(UI.scale(10, -4)));
+
+        CheckBox acid = add(new CheckBox(L10n.get("acid.play_as_acid")), prev.pos("bl").add(UI.scale(0, 16)));
         acid.a = Boolean.TRUE.equals(NConfig.get(NConfig.Key.acidInstruments));
         acid.changed(a -> NConfig.set(NConfig.Key.acidInstruments, a));
-        playBtn = add(new Button(UI.scale(110), L10n.get("bard.play"), () -> playing = !playing), acid.pos("bl").add(UI.scale(0, 10)));
-        status = add(new Label(L10n.get("acidseq.hint"), UI.scale(460)), playBtn.pos("bl").add(UI.scale(0, 8)));
+        playBtn = add(new Button(UI.scale(110), L10n.get("bard.play"), this::togglePlay), acid.pos("bl").add(UI.scale(0, 10)));
+        status = add(new Label(L10n.get("acidseq.hint"), grid.sz.x), playBtn.pos("bl").add(UI.scale(0, 8)));
         status.setcolor(NStyle.border);
         pack();
+    }
+
+    private void showWave() {
+        waveBtn.change(L10n.get(knobs.square ? "acidseq.square" : "acidseq.saw"));
     }
 
     private void pick(int s) {
@@ -119,34 +186,114 @@ public class AcidSequencerWnd extends Window {
         lengthEntry.settext(String.valueOf(patterns[s].length));
     }
 
-    /** The pattern to play next; the bot reads it at every bar, so edits are heard at the next bar. */
-    public AcidPattern pattern() {
+    /** The pattern being edited. */
+    private AcidPattern pattern() {
         return patterns[slot];
     }
 
-    public int bpm() {
-        return bpm;
+    static String cleanChain(String s) {
+        StringBuilder b = new StringBuilder();
+        for (char c : s.toUpperCase(Locale.ROOT).toCharArray())
+            if (c >= 'A' && c <= 'D')
+                b.append(c);
+        return b.toString();
     }
 
-    public String instrument() {
-        return instrument;
+    /** The pattern slot for bar number {@code bar}: from the chain, or the pattern being edited. */
+    private int slotFor(int bar) {
+        String c = chain;
+        return (c == null || c.isEmpty()) ? slot : c.charAt(bar % c.length()) - 'A';
     }
 
-    public void barStarted(double wallStart, double bpm) {
-        this.barStart = wallStart;
-        this.barBpm = bpm;
+    private void togglePlay() {
+        if (player != null && player.isAlive()) {
+            player.interrupt();
+            player = null;
+            playing = false;
+            barStart = -1;
+            return;
+        }
+        playing = true;
+        player = BotExecutor.runAsync(L10n.get("acidseq.wnd_title"), new Player());
+        if (player == null)
+            playing = false;
     }
 
-    public void stopped(String why) {
-        playing = false;
-        barStart = -1;
-        if (why != null)
-            status.settext(why);
+    /** Loops the chain on the instrument, bar after bar on one clock, until Stop or the window closes. */
+    private class Player implements Action {
+        @Override
+        public Results run(NGameUI gui) throws InterruptedException {
+            Keyboard kb = null;
+            try {
+                OpenKeyboard open = new OpenKeyboard(instrument);
+                if (!open.run(gui).IsSuccess())
+                    return Results.FAIL();
+                kb = open.keyboard;
+                double t0 = Keyboard.now() + Performer.START_DELAY;
+                for (int bar = 0; playing && kb.isOpen(); bar++) {
+                    int s = slotFor(bar);
+                    AcidPattern p = patterns[s];
+                    int tempo = bpm;
+                    Arranger.Arrangement arr = Arranger.exact(p.bar(tempo), kb.maxPoly);
+                    barStart = t0;
+                    barBpm = tempo;
+                    barSlot = s;
+                    if (!Performer.performBar(kb, arr, t0))
+                        break;
+                    t0 += p.barLength(tempo);
+                    double next = t0;
+                    NUtils.addTask(new WaitUntilTime(next - PREPARE, () -> playing));
+                }
+                return Results.SUCCESS();
+            } finally {
+                playing = false;
+                barStart = -1;
+                if (kb != null)
+                    kb.close();
+            }
+        }
+    }
+
+    /** Writes the chain (or the pattern being edited), repeated, with its accents, slides and knobs, into the songs folder. */
+    private void saveSong() {
+        int repeat;
+        try {
+            repeat = Math.max(1, Math.min(64, Integer.parseInt(repeatEntry.text().trim())));
+        } catch (NumberFormatException e) {
+            repeat = 4;
+        }
+        String c = chain;
+        int bars = ((c == null || c.isEmpty()) ? 1 : c.length()) * repeat;
+        double spb = 60.0 / bpm;
+        double t = 0;
+        List<Song.Note> notes = new ArrayList<>();
+        for (int bar = 0; bar < bars; bar++) {
+            AcidPattern p = patterns[slotFor(bar)];
+            for (Arranger.PlayNote n : p.bar(bpm)) {
+                /* A slide is written as an overlap, which Bard plays as a tie. */
+                double off = n.tieNext ? n.off + 0.02 : n.off;
+                notes.add(new Song.Note(n.key + Arranger.LOW_PITCH, t + n.on, t + off, n.accent ? 115 : 90));
+            }
+            t += p.barLength(bpm);
+        }
+        if (notes.isEmpty()) {
+            status.settext(L10n.get("bard.nothing_to_save"));
+            return;
+        }
+        File f = MidiWriter.freeName(nameEntry.text().trim().isEmpty() ? L10n.get("acidseq.default_name") : nameEntry.text().trim());
+        try {
+            MidiWriter.write(f, "303 line", notes, knobs.toText());
+            status.settext(L10n.get("bard.saved_as", f.getName()));
+        } catch (IOException e) {
+            status.settext(e.getMessage());
+        }
     }
 
     private void load() {
         Object b = NConfig.get(NConfig.Key.acidBpm);
         bpm = b instanceof Number ? Math.max(40, Math.min(220, ((Number) b).intValue())) : 125;
+        Object ch = NConfig.get(NConfig.Key.acidChain);
+        chain = ch instanceof String ? cleanChain((String) ch) : "";
         Object raw = NConfig.get(NConfig.Key.acidPatterns);
         JSONArray arr = null;
         if (raw instanceof String && !((String) raw).isEmpty()) {
@@ -176,13 +323,17 @@ public class AcidSequencerWnd extends Window {
     @Override
     public void tick(double dt) {
         super.tick(dt);
+        if (player != null && !player.isAlive()) {
+            player = null;
+            playing = false;
+        }
         if (shownPlaying == null || shownPlaying != playing) {
             shownPlaying = playing;
             playBtn.change(L10n.get(playing ? "acidseq.stop" : "bard.play"));
         }
         if (shownSlot != slot) {
             shownSlot = slot;
-            /* The pattern being edited and played: its letter in orange. */
+            /* The pattern being edited: its letter in orange. */
             for (int i = 0; i < slotButtons.size(); i++)
                 slotButtons.get(i).change(String.valueOf((char) ('A' + i)), i == slot ? NOTE : Color.WHITE);
         }
@@ -191,9 +342,11 @@ public class AcidSequencerWnd extends Window {
     @Override
     public void wdgmsg(String msg, Object... args) {
         if (msg.equals("close")) {
-            closed = true;
+            if (player != null && player.isAlive())
+                player.interrupt();
             playing = false;
             hide();
+            return;
         }
         super.wdgmsg(msg, args);
     }
@@ -223,7 +376,7 @@ public class AcidSequencerWnd extends Window {
 
         int playStep() {
             double bs = barStart;
-            if (!playing || bs < 0)
+            if (!playing || bs < 0 || barSlot != slot)
                 return -1;
             double step = 60.0 / barBpm / 4;
             double t = System.currentTimeMillis() / 1000.0 - bs;

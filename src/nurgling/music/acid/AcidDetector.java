@@ -1,20 +1,27 @@
 package nurgling.music.acid;
 
 /**
- * A listener's view of one player: is that player tagging notes as acid (see {@link AcidTag})? Fed each finished
- * note; tied notes carry no tag and are skipped. Not thread-safe.
+ * A listener's view of one player: is that player tagging notes as acid, and with which knobs (see {@link AcidTag})?
+ * Fed each finished note; tied notes carry no code and are skipped. Not thread-safe.
  */
 public final class AcidDetector {
-    private int streak = 0, misses = 0, lastHit = -1;
+    private final int[] last = new int[AcidTag.FRAME];
+    private int count = 0, lastFrameEnd = Integer.MIN_VALUE / 2, run = 0;
     private boolean acid = false;
+    private AcidKnobs knobs = null;
 
     public boolean acid() {
         return acid;
     }
 
+    /** The player's knobs from their last good frame, or null before one arrived. */
+    public AcidKnobs knobs() {
+        return knobs;
+    }
+
     /**
      * A note that started at {@code start} and ended at {@code end}, followed by a note at {@code next}.
-     * @return the note's length code, or -1 when it carried none (tied, or no end yet)
+     * @return the note's code, or -1 when it carried none (tied, or no end yet)
      */
     public int observe(double start, double end, double next) {
         if (Double.isNaN(end) || end <= 0 || Double.isNaN(start))
@@ -22,18 +29,29 @@ public final class AcidDetector {
         if (Math.abs(next - end) <= AcidTag.TIE)
             return -1;
         int code = AcidTag.decodeLength(start, end);
-        boolean hit = (code == AcidTag.CODE_A || code == AcidTag.CODE_B) && code != lastHit;
-        if (hit) {
-            streak++;
-            misses = 0;
-            lastHit = code;
-            if (!acid && streak >= AcidTag.ON_STREAK)
-                acid = true;
-        } else {
-            streak = 0;
-            lastHit = -1;
-            if (acid && ++misses >= AcidTag.OFF_MISSES)
-                acid = false;
+        last[count % AcidTag.FRAME] = code;
+        count++;
+        if (count >= AcidTag.FRAME) {
+            int[] f = new int[AcidTag.FRAME];
+            for (int i = 0; i < AcidTag.FRAME; i++)
+                f[i] = last[(count + i) % AcidTag.FRAME];
+            if (f[0] == AcidTag.CODE_A && f[1] == AcidTag.CODE_B) {
+                int[] d = new int[AcidTag.FRAME - 2];
+                System.arraycopy(f, 2, d, 0, d.length);
+                AcidKnobs k = AcidKnobs.fromFrame(d);
+                if (k != null) {
+                    run = (count - lastFrameEnd == AcidTag.FRAME) ? run + 1 : 1;
+                    lastFrameEnd = count;
+                    if (run >= 2) {
+                        acid = true;
+                        knobs = k;
+                    }
+                }
+            }
+        }
+        if (acid && count - lastFrameEnd >= 2 * AcidTag.FRAME) {
+            acid = false;
+            run = 0;
         }
         return code;
     }

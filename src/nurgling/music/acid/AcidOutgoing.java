@@ -23,7 +23,7 @@ public final class AcidOutgoing {
     private static final int PROBE_NOTES = 40;
 
     private static final class WndState {
-        final AcidTagger tagger = new AcidTagger();
+        final AcidTagger tagger = new AcidTagger(AcidKnobs::current);
         int logged = 0;
     }
 

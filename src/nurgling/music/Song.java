@@ -7,10 +7,17 @@ import java.util.List;
 public final class Song {
     public final String name;
     public final List<Part> parts;
+    /** A text event the file carries, such as acid knobs written by the Acid Sequencer; null when none. */
+    public final String text;
 
     public Song(String name, List<Part> parts) {
+        this(name, parts, null);
+    }
+
+    public Song(String name, List<Part> parts, String text) {
         this.name = name;
         this.parts = Collections.unmodifiableList(parts);
+        this.text = text;
     }
 
     /** One MIDI channel of one MIDI track. */
