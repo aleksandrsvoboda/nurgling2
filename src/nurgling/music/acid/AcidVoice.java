@@ -129,8 +129,11 @@ public final class AcidVoice extends Sprite implements Audio.CS {
     @Override
     public int get(double[][] buf, int ns) {
         AcidKnobs k = knobs;
-        if (synth != null && k != null && !k.equals(applied)) {
-            k.apply(synth);
+        if (k != null && !k.equals(applied)) {
+            if (synth != null)
+                k.apply(synth);
+            else
+                kit.knobs(k);
             applied = k;
         }
         double rnow = AcidClock.blockStart(ns) - start;
@@ -171,7 +174,7 @@ public final class AcidVoice extends Sprite implements Audio.CS {
         int key = (int) e[2];
         if (e[1] == 1) {
             if (kit != null) {
-                kit.trigger(key, e[3] == 1);
+                kit.trigger(DrumMap.voiceOfKey(key), e[3] == 1);
             } else {
                 synth.trigger(key + Arranger.LOW_PITCH + preset.shift, e[3] == 1, e[4] == 1);
                 current = key;

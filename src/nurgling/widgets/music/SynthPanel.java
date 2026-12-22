@@ -43,6 +43,15 @@ public class SynthPanel extends Panel {
     }
 
     private AcidKnobs knobs = AcidKnobs.current();
+    private AcidKnobs drumKnobs = AcidKnobs.drums();
+    private Button beatBtn;
+    /** Drum kits: tune, kick decay, snap, hat decay, level. */
+    static final java.util.Map<String, int[]> KITS = new java.util.LinkedHashMap<>();
+    static {
+        KITS.put("Classic", new int[]{8, 8, 8, 6, 11});
+        KITS.put("Boom", new int[]{4, 14, 6, 9, 12});
+        KITS.put("Tight", new int[]{11, 4, 12, 2, 11});
+    }
     private final CheckBox acid;
     private final Button waveBtn, testBtn;
     private final TextEntry presetName;
@@ -102,7 +111,32 @@ public class SynthPanel extends Panel {
         Button del = add(new Button(UI.scale(80), L10n.get("music.delete"), this::deletePreset), userBox.pos("ur").add(UI.scale(6, -3)));
         presetName = add(new TextEntry(UI.scale(200), ""), userBox.pos("bl").add(UI.scale(0, 12)));
         add(new Button(UI.scale(130), L10n.get("music.synth.save_preset"), this::savePreset), presetName.pos("ur").add(UI.scale(6, -3)));
-        info = add(new WrapText(UI.scale(540), "", NStyle.border), presetName.pos("bl").add(UI.scale(0, 12)));
+
+        /* The drum machine: what a Drum sounds like, played as acid. */
+        Label dl = add(new Label(L10n.get("music.drums.title")), presetName.pos("bl").add(UI.scale(0, 22)));
+        String[] dn = {L10n.get("music.drums.tune"), L10n.get("music.drums.kick_decay"), L10n.get("music.drums.snap"),
+                L10n.get("music.drums.hat_decay"), L10n.get("music.drums.level")};
+        Widget dp = null;
+        for (int k = 0; k < AcidKnobs.COUNT; k++) {
+            final int knob = k;
+            AcidKnob w = new AcidKnob(dn[k], () -> drumKnobs.v[knob], v -> {
+                drumKnobs.set(knob, v);
+                drumKnobs.saveDrums();
+            });
+            dp = add(w, dp == null ? dl.pos("bl").add(UI.scale(0, 8)) : dp.pos("ur").add(UI.scale(18, 0)));
+        }
+        beatBtn = add(new Button(UI.scale(110), L10n.get("music.drums.test"), this::testBeat), dp.pos("ur").add(UI.scale(20, 6)));
+        Label kl = add(new Label(L10n.get("music.drums.kits")), dp.pos("bl").add(UI.scale(0, 14)));
+        Widget kb = beatBtn;
+        for (java.util.Map.Entry<String, int[]> e : KITS.entrySet()) {
+            int[] v = e.getValue();
+            kb = add(new Button(UI.scale(84), e.getKey(), () -> {
+                for (int i = 0; i < AcidKnobs.COUNT; i++)
+                    drumKnobs.set(i, v[i]);
+                drumKnobs.saveDrums();
+            }), kb == beatBtn ? Coord.of(kl.pos("ur").x + UI.scale(8), kl.c.y - UI.scale(3)) : kb.pos("ur").add(UI.scale(4, 0)));
+        }
+        info = add(new WrapText(UI.scale(540), "", NStyle.border), kl.pos("bl").add(UI.scale(0, 16)));
         loadPresets();
     }
 
@@ -133,6 +167,30 @@ public class SynthPanel extends Panel {
         List<Song.Part> parts = new ArrayList<>();
         parts.add(new Song.Part("test", 81, false, notes));
         preview.play(parts, p.barLength(125), 2, knobs.copy());
+    }
+
+    /** Two bars of a house beat on the drum machine, with its knobs as they are. */
+    private void testBeat() {
+        if (preview.playing()) {
+            preview.stop();
+            return;
+        }
+        double step = 60.0 / 125 / 4;
+        List<Song.Note> notes = new ArrayList<>();
+        for (int i = 0; i < 32; i++) {
+            double t = i * step;
+            java.util.function.IntConsumer hit = gm -> notes.add(new Song.Note(gm, t, t + step / 2, 90));
+            if (i % 4 == 0) hit.accept(36);
+            if (i % 4 == 2) hit.accept(46);
+            else hit.accept(42);
+            if (i % 8 == 4) hit.accept(39);
+            if (i == 30) hit.accept(38);
+            if (i == 31) { hit.accept(38); hit.accept(50); }
+            if (i == 0) hit.accept(49);
+        }
+        List<Song.Part> parts = new ArrayList<>();
+        parts.add(new Song.Part("beat", 116, true, notes));
+        preview.play(parts, step * 32, 2, knobs.copy(), drumKnobs.copy());
     }
 
     private void loadPresets() {
@@ -208,6 +266,7 @@ public class SynthPanel extends Panel {
     @Override
     public void load() {
         knobs = AcidKnobs.current();
+        drumKnobs = AcidKnobs.drums();
         acid.a = Boolean.TRUE.equals(NConfig.get(NConfig.Key.acidInstruments));
         showWave();
         loadPresets();

@@ -104,7 +104,8 @@ public final class AcidPattern {
             JSONObject s = steps.optJSONObject(i);
             if (s == null)
                 continue;
-            p.note[i] = Math.floorMod(s.optInt("n", 0), 12);
+            /* A note (0-11) on a 303 track; on a drum track a mask of drum voices, so keep the value as stored. */
+            p.note[i] = Math.max(0, Math.min(0xFFFF, s.optInt("n", 0)));
             p.octave[i] = Math.max(-1, Math.min(1, s.optInt("o", 0)));
             p.accent[i] = s.optBoolean("a", false);
             p.slide[i] = s.optBoolean("s", false);

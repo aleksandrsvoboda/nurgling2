@@ -67,7 +67,7 @@ public class BandMember implements Action {
                 if (p == null)
                     break;
                 if (p.song != arranged) {
-                    arr = arrange(p.song, kb.maxPoly);
+                    arr = arrange(p.song, kb);
                     arranged = p.song;
                     if (k == 0)
                         System.out.println("[Music] " + who + " plays on " + kb.title() + ": " + arr.summary());
@@ -98,12 +98,21 @@ public class BandMember implements Action {
         }
     }
 
-    /** This member's part of the song. A drum part keeps its notes as written: they pick drum sounds, not pitches. */
-    private Arranger.Arrangement arrange(Song song, int maxPoly) {
-        Arranger.Options o = part.options(maxPoly);
+    /**
+     * This member's part of the song. On a Drum it plays the drum machine: every hit a voice, same-moment hits as a
+     * burst (see {@link nurgling.music.acid.DrumMap}). A drum part on another instrument keeps its notes untransposed.
+     */
+    private Arranger.Arrangement arrange(Song song, Keyboard kb) {
         Song.Part p = part.partOf(song);
+        if (isDrum(kb) || part.instrument.toLowerCase(java.util.Locale.ROOT).contains("drum"))
+            return nurgling.music.acid.DrumMap.arrange(part.notesOf(song), p != null && p.drums, part.tempo / 100.0, kb.maxPoly);
+        Arranger.Options o = part.options(kb.maxPoly);
         if (p != null && p.drums)
             o.transpose = 0;
         return Arranger.arrange(part.notesOf(song), o);
+    }
+
+    static boolean isDrum(Keyboard kb) {
+        return kb.title().toLowerCase(java.util.Locale.ROOT).contains("drum");
     }
 }

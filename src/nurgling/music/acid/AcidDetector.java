@@ -26,7 +26,8 @@ public final class AcidDetector {
     public int observe(double start, double end, double next) {
         if (Double.isNaN(end) || end <= 0 || Double.isNaN(start))
             return -1;
-        if (Math.abs(next - end) <= AcidTag.TIE)
+        /* A slide, or not the last note of its moment (a drum burst, a chord): no code. */
+        if (Math.abs(next - end) <= AcidTag.TIE || (next >= start && next - start < DrumMap.BURST))
             return -1;
         int code = AcidTag.decodeLength(start, end);
         last[count % AcidTag.FRAME] = code;

@@ -52,7 +52,10 @@ public class PlaySongStep implements Action {
         nurgling.music.acid.AcidKnobs knobs = nurgling.music.acid.AcidKnobs.fromText(song.text);
         if (knobs != null)
             knobs.save();
-        Arranger.Arrangement arr = Arranger.arrange(set.notesOf(song), set.options(open.keyboard.maxPoly));
+        Song.Part part = set.partOf(song);
+        Arranger.Arrangement arr = open.keyboard.title().toLowerCase(java.util.Locale.ROOT).contains("drum")
+                ? nurgling.music.acid.DrumMap.arrange(set.notesOf(song), part != null && part.drums, set.tempo / 100.0, open.keyboard.maxPoly)
+                : Arranger.arrange(set.notesOf(song), set.options(open.keyboard.maxPoly));
         for (int i = 0; i < times; i++)
             if (!Performer.perform(open.keyboard, arr))
                 return Results.ERROR("The keyboard was closed.");

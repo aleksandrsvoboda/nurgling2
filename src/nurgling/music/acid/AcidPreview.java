@@ -25,15 +25,85 @@ public final class AcidPreview {
      * {@code length} seconds long. Replaces whatever was playing.
      */
     public synchronized void play(List<Song.Part> parts, double length, int loops, AcidKnobs knobs) {
+        play(parts, length, loops, knobs, AcidKnobs.drums());
+    }
+
+    /** As above, with the drum machine's knobs given. */
+    public synchronized void play(List<Song.Part> parts, double length, int loops, AcidKnobs knobs, AcidKnobs drumKnobs) {
         stop();
         stop = false;
         error = null;
         position = 0;
         List<Song.Part> ps = new ArrayList<>(parts);
-        Thread t = new Thread(() -> run(ps, length, loops, knobs), "Acid preview");
+        Thread t = new Thread(() -> run(ps, length, loops, knobs, drumKnobs), "Acid preview");
         t.setDaemon(true);
         thread = t;
         t.start();
+    }
+
+    /**
+     * Plays a song that keeps changing, pass after pass, until stopped: each pass is rendered from what {@code song}
+     * gives then, so edits are heard from the next pass (the jam). Each pass's ringing tail carries into the next.
+     */
+    public synchronized void live(java.util.function.Supplier<Song> song, java.util.function.Supplier<AcidKnobs> knobs,
+                                  java.util.function.Supplier<AcidKnobs> drumKnobs) {
+        stop();
+        stop = false;
+        error = null;
+        position = 0;
+        Thread t = new Thread(() -> runLive(song, knobs, drumKnobs), "Acid preview");
+        t.setDaemon(true);
+        thread = t;
+        t.start();
+    }
+
+    private void runLive(java.util.function.Supplier<Song> song, java.util.function.Supplier<AcidKnobs> knobs,
+                         java.util.function.Supplier<AcidKnobs> drumKnobs) {
+        SourceDataLine line = open();
+        if (line == null)
+            return;
+        float[] carry = new float[0];
+        long written = 0, passStart = 0;
+        while (!stop) {
+            Song s = song.get();
+            double length = Math.max(0.25, s.length);
+            float[] buf = render(s.parts, length, 1, knobs.get(), drumKnobs.get());
+            for (int i = 0; i < carry.length && i < buf.length; i++)
+                buf[i] += carry[i];
+            int pass = (int) Math.round(length * FS);
+            pass = Math.min(pass, buf.length);
+            carry = java.util.Arrays.copyOfRange(buf, pass, buf.length);
+            passStart = written;
+            int i = 0;
+            byte[] block = new byte[2048];
+            while (i < pass && !stop) {
+                int n = 0;
+                for (; n < block.length && i < pass; n += 2, i++) {
+                    int v = Math.max(-32768, Math.min(32767, Math.round(buf[i] * 32767)));
+                    block[n] = (byte) v;
+                    block[n + 1] = (byte) (v >> 8);
+                }
+                line.write(block, 0, n);
+                written += n / 2;
+                /* Where the listener is: what the sound card has played, from this pass's start. */
+                position = Math.max(0, line.getLongFramePosition() / (double) FS - passStart / (double) FS);
+            }
+        }
+        line.stop();
+        line.close();
+    }
+
+    private SourceDataLine open() {
+        AudioFormat fmt = new AudioFormat(FS, 16, 1, true, false);
+        try {
+            SourceDataLine line = AudioSystem.getSourceDataLine(fmt);
+            line.open(fmt, (int) FS / 5 * 2);
+            line.start();
+            return line;
+        } catch (LineUnavailableException | IllegalArgumentException e) {
+            error = "no sound output: " + e.getMessage();
+            return null;
+        }
     }
 
     public synchronized void stop() {
@@ -59,8 +129,8 @@ public final class AcidPreview {
         return error;
     }
 
-    private void run(List<Song.Part> parts, double length, int loops, AcidKnobs knobs) {
-        float[] buf = render(parts, length, loops, knobs);
+    private void run(List<Song.Part> parts, double length, int loops, AcidKnobs knobs, AcidKnobs drumKnobs) {
+        float[] buf = render(parts, length, loops, knobs, drumKnobs);
         AudioFormat fmt = new AudioFormat(FS, 16, 1, true, false);
         SourceDataLine line;
         try {
@@ -90,15 +160,22 @@ public final class AcidPreview {
     }
 
     /** Mono samples of the parts, looped. */
-    static float[] render(List<Song.Part> parts, double length, int loops, AcidKnobs knobs) {
+    static float[] render(List<Song.Part> parts, double length, int loops, AcidKnobs knobs, AcidKnobs drumKnobs) {
         int len = (int) ((length * loops + 0.5) * FS);
         float[] mix = new float[len];
         for (Song.Part p : parts) {
             List<double[]> ev = new ArrayList<>(); // {time, on(1)/off(0), pitch, accent, legato}
+            List<Song.Note> src = p.notes;
+            if (p.drums) {
+                /* The machine's own view: voices as keys, a burst per moment. */
+                src = new ArrayList<>();
+                for (nurgling.music.Arranger.PlayNote n : DrumMap.arrange(p.notes, true, 1.0, 1).notes)
+                    src.add(new Song.Note(n.key, n.on, n.off, n.accent ? 115 : 90));
+            }
             for (int l = 0; l < loops; l++) {
                 double at = l * length;
                 Song.Note prev = null;
-                for (Song.Note n : p.notes) {
+                for (Song.Note n : src) {
                     boolean legato = prev != null && prev.off > n.on + 0.001;
                     ev.add(new double[]{at + n.on, 1, n.pitch, n.velocity >= 100 ? 1 : 0, legato ? 1 : 0});
                     ev.add(new double[]{at + n.off, 0, n.pitch, 0, 0});
@@ -110,6 +187,7 @@ public final class AcidPreview {
             Drum909 kit = null;
             if (p.drums) {
                 kit = new Drum909(FS);
+                kit.knobs(drumKnobs);
                 kit.gain = 0.6f;
             } else {
                 synth = new Acid303(FS, 2);
@@ -125,7 +203,7 @@ public final class AcidPreview {
                     int pitch = (int) x[2];
                     if (x[1] == 1) {
                         if (kit != null) {
-                            kit.trigger(pitch - nurgling.music.Arranger.LOW_PITCH, x[3] == 1);
+                            kit.trigger(DrumMap.voiceOfKey(pitch), x[3] == 1);
                         } else {
                             synth.trigger(pitch - 12, x[3] == 1, x[4] == 1);
                             current = pitch;

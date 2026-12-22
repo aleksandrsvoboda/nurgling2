@@ -46,6 +46,7 @@ public final class AcidHook {
     static final class Player {
         final AcidDetector detector = new AcidDetector();
         double prevStart = Double.NaN;
+        boolean burstAccent = false;
         /** The last note: an AcidNote, or the game's note sprite (its end is the public field "ne"). */
         Object prev = null;
         double prevNoteStart = Double.NaN;
@@ -79,10 +80,22 @@ public final class AcidHook {
         synchronized (p) {
             boolean own = isOwn(gob);
             checkPrevious(p, ns, own);
-            boolean accent = !Double.isNaN(p.prevStart) && AcidTag.decodeAccent(p.prevStart, ns);
+            boolean drums = AcidPreset.of(res.name).drums;
+            /* A drum burst: the notes right after the first are more hits of the same moment. */
+            boolean member = !Double.isNaN(p.prevStart) && ns >= p.prevStart && ns - p.prevStart < DrumMap.BURST;
+            boolean accent;
+            double hit = ns;
+            if (member) {
+                accent = p.burstAccent;
+                hit = p.prevStart;
+            } else {
+                accent = !Double.isNaN(p.prevStart) && AcidTag.decodeAccent(p.prevStart, ns);
+                p.burstAccent = accent;
+            }
             /* A chord on a 303: keep the top note. */
-            boolean chordLower = !Double.isNaN(p.prevStart) && Math.abs(ns - p.prevStart) < AcidTag.TIE && key < p.prevKey;
-            p.prevStart = ns;
+            boolean chordLower = !drums && member && Math.abs(ns - p.prevStart) < AcidTag.TIE && key < p.prevKey;
+            if (!member)
+                p.prevStart = ns;
             boolean acid = own ? AcidOutgoing.enabled() : p.detector.acid();
             if (!audible(gob)) {
                 /* Each logged-in session hears every player; only the one on screen plays the sound, or every note
@@ -101,8 +114,8 @@ public final class AcidHook {
                 if (ne > 0)
                     n.end(ne);
                 if (!chordLower) {
-                    v.knobs(own ? AcidKnobs.current() : p.detector.knobs());
-                    v.noteOn(key, ns, accent);
+                    v.knobs(own ? (drums ? AcidKnobs.drums() : AcidKnobs.current()) : p.detector.knobs());
+                    v.noteOn(key, drums ? hit : ns, accent);
                     p.prevKey = key;
                 }
                 p.prev = n;

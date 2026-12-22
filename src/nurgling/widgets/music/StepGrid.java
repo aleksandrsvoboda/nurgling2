@@ -8,6 +8,7 @@ import haven.UI;
 import haven.Widget;
 import nurgling.i18n.L10n;
 import nurgling.music.acid.AcidPattern;
+import nurgling.music.acid.Drum909;
 
 import java.awt.Color;
 import java.util.function.IntSupplier;
@@ -15,14 +16,14 @@ import java.util.function.Supplier;
 
 /**
  * A 16-step pattern editor. In 303 mode: twelve note rows (B at the top; sharps shaded like black keys), then Up, Down,
- * Accent and Slide; click a note cell to give the step that note, again for a rest. In drum mode: Clap, Hat and Kick
- * rows (a Drum plays one sound at a time, so a step has at most one), then Accent.
+ * Accent and Slide; click a note cell to give the step that note, again for a rest. In drum mode: a row per drum machine
+ * voice (kick at the bottom), any number of them on a step (the step's note is a mask of voices), then Accent.
  */
 public class StepGrid extends Widget {
     public enum Mode { SYNTH, DRUMS }
 
     static final String[] NOTE_NAMES = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-    static final Color CELL = new Color(40, 52, 54), CELL_ALT = new Color(52, 66, 68), OFF = new Color(30, 34, 35);
+    static final Color CELL = new Color(54, 68, 70), CELL_ALT = new Color(66, 82, 84), OFF = new Color(30, 34, 35);
     static final Color SHARP_ROW = new Color(30, 38, 40);
     static final Color NOTE = new Color(240, 140, 50), ACCENT = new Color(255, 80, 60);
     private static final Color[] TOGGLE_ON = {new Color(126, 198, 194), new Color(96, 150, 200), ACCENT, new Color(230, 200, 70)};
@@ -56,10 +57,9 @@ public class StepGrid extends Widget {
         synthToggles = new Tex[t.length];
         for (int i = 0; i < t.length; i++)
             synthToggles[i] = f.render(t[i], Color.WHITE).tex();
-        String[] d = {L10n.get("music.drum.kick"), L10n.get("music.drum.hat"), L10n.get("music.drum.clap")};
-        drumRows = new Tex[d.length];
-        for (int i = 0; i < d.length; i++)
-            drumRows[i] = f.render(d[i], Color.WHITE).tex();
+        drumRows = new Tex[Drum909.VOICES];
+        for (int i = 0; i < drumRows.length; i++)
+            drumRows[i] = f.render(L10n.get("music.drum.v" + i), Color.WHITE).tex();
         mode(Mode.SYNTH);
     }
 
@@ -69,11 +69,11 @@ public class StepGrid extends Widget {
     }
 
     private int noteH() {
-        return mode == Mode.SYNTH ? UI.scale(14) : UI.scale(20);
+        return UI.scale(14);
     }
 
     private int rows() {
-        return mode == Mode.SYNTH ? 12 : 3;
+        return mode == Mode.SYNTH ? 12 : Drum909.VOICES;
     }
 
     private int rowsH() {
@@ -115,7 +115,8 @@ public class StepGrid extends Widget {
                 Color bg = i >= p.length ? OFF : (mode == Mode.SYNTH && SHARP[n]) ? SHARP_ROW : ((i / 4) % 2 == 0 ? CELL : CELL_ALT);
                 g.chcolor(bg);
                 g.frect(Coord.of(x + 1, y + 1), Coord.of(cellW - 2, noteH - 2));
-                if (p.on[i] && p.note[i] == n && i < p.length) {
+                boolean lit = mode == Mode.SYNTH ? p.note[i] == n : (p.note[i] & (1 << n)) != 0;
+                if (p.on[i] && lit && i < p.length) {
                     g.chcolor(p.accent[i] ? ACCENT : NOTE);
                     g.frect(Coord.of(x + 2, y + 2), Coord.of(cellW - 4, noteH - 4));
                 }
@@ -151,7 +152,12 @@ public class StepGrid extends Widget {
         int ty = headH + rowsH() + gapH;
         if (ev.c.y < headH + rowsH()) {
             int n = rows() - 1 - (ev.c.y - headH) / noteH();
-            if (p.on[i] && p.note[i] == n) {
+            if (mode == Mode.DRUMS) {
+                int m = p.on[i] ? p.note[i] : 0;
+                m ^= 1 << n;
+                p.note[i] = m;
+                p.on[i] = m != 0;
+            } else if (p.on[i] && p.note[i] == n) {
                 p.on[i] = false;
             } else {
                 p.note[i] = n;

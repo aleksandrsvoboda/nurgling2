@@ -39,6 +39,29 @@ public final class AcidKnobs {
         v[knob] = Math.max(0, Math.min(15, value));
     }
 
+    /** The drum machine's knobs (tune, kick decay, snare snap, hat decay, level), from the config. */
+    public static AcidKnobs drums() {
+        Object raw = nurgling.NConfig.get(nurgling.NConfig.Key.drumKnobs);
+        if (raw instanceof String && !((String) raw).isEmpty()) {
+            try {
+                return fromJson(new JSONObject((String) raw));
+            } catch (JSONException e) {
+                System.out.println("[Acid] bad saved drum knobs: " + e.getMessage());
+            }
+        }
+        AcidKnobs k = new AcidKnobs();
+        k.v[0] = 8;
+        k.v[1] = 8;
+        k.v[2] = 8;
+        k.v[3] = 6;
+        k.v[4] = 11;
+        return k;
+    }
+
+    public void saveDrums() {
+        nurgling.NConfig.set(nurgling.NConfig.Key.drumKnobs, toJson().toString());
+    }
+
     /** This client's knobs, from the config. */
     public static AcidKnobs current() {
         Object raw = NConfig.get(NConfig.Key.acidKnobs);

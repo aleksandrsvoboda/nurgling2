@@ -6,6 +6,8 @@ import nurgling.music.Song;
 import nurgling.music.SongLibrary;
 import nurgling.music.acid.AcidKnobs;
 import nurgling.music.acid.AcidPattern;
+import nurgling.music.acid.Drum909;
+import nurgling.music.acid.DrumMap;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -28,9 +30,7 @@ import java.util.Random;
 public final class TrackProject {
     public enum Kind { SYNTH, DRUMS, NOTES }
 
-    /** Drum grid rows, bottom to top, and the keyboard key each plays (the 909 kit maps key to sound). */
-    public static final String[] DRUM_ROWS = {"kick", "hat", "clap"};
-    static final int[] DRUM_KEYS = {12, 18, 24};
+    /** A drum track's step holds a mask of drum machine voices (bit v = {@link Drum909} voice v). */
 
     public static final class Track {
         public String name;
@@ -44,6 +44,8 @@ public final class TrackProject {
         public double length = 0;
         /** For imported tracks: a drum part (its notes pick drum sounds). */
         public boolean drums = false;
+        /** Jam: a muted track plays nothing; when any track is soloed, only soloed tracks play. */
+        public boolean muted = false, solo = false;
 
         Track(String name, Kind kind) {
             this.name = name;
@@ -68,6 +70,8 @@ public final class TrackProject {
 
     public String name;
     public int bpm = 125;
+    /** Swing, 0-50: how far each off-beat sixteenth is late, in percent of a step. */
+    public int swing = 0;
     public final List<Track> tracks = new ArrayList<>();
 
     public TrackProject(String name) {
@@ -85,7 +89,9 @@ public final class TrackProject {
         AcidPattern d = drums.patterns[0];
         for (int s = 0; s < AcidPattern.STEPS; s += 2) {
             d.on[s] = true;
-            d.note[s] = (s % 4 == 0) ? 0 : 1;
+            d.note[s] = (s % 4 == 0) ? 1 << Drum909.KICK : 1 << Drum909.HAT_CLOSED;
+            if (s == 4 || s == 12)
+                d.note[s] |= 1 << Drum909.CLAP;
             d.accent[s] = s == 0;
         }
         return p;
@@ -149,16 +155,19 @@ public final class TrackProject {
             AcidPattern p = t.patterns[t.slotFor(bar)];
             int len = Math.max(1, Math.min(AcidPattern.STEPS, p.length));
             if (t.kind == Kind.DRUMS) {
+                /* General MIDI drum notes, as any drum machine or DAW reads them. */
                 for (int i = 0; i < len; i++)
-                    if (p.on[i]) {
-                        int row = Math.max(0, Math.min(DRUM_ROWS.length - 1, p.note[i]));
-                        double on = at + i * step;
-                        out.add(new Song.Note(DRUM_KEYS[row] + Arranger.LOW_PITCH, on, on + step * 0.5, p.accent[i] ? 115 : 90));
+                    if (p.on[i] && p.note[i] != 0) {
+                        double on = at + i * step + swing(i);
+                        for (int v = 0; v < Drum909.VOICES; v++)
+                            if ((p.note[i] & (1 << v)) != 0)
+                                out.add(new Song.Note(DrumMap.GM[v], on, on + step * 0.5, p.accent[i] ? 115 : 90));
                     }
             } else {
                 for (Arranger.PlayNote n : p.bar(bpm)) {
                     double off = n.tieNext ? n.off + 0.02 : n.off;
-                    out.add(new Song.Note(n.key + Arranger.LOW_PITCH, at + n.on, at + off, n.accent ? 115 : 90));
+                    double sw = swing((int) Math.round(n.on / step));
+                    out.add(new Song.Note(n.key + Arranger.LOW_PITCH, at + n.on + sw, at + off + sw, n.accent ? 115 : 90));
                 }
             }
             at += p.barLength(bpm);
@@ -166,11 +175,24 @@ public final class TrackProject {
         return out;
     }
 
-    /** The project as a playable song, rendered now: what the Play stage and Loop in game play. */
+    /** How late step {@code i} sounds: off-beat sixteenths are pushed back by the swing. */
+    double swing(int i) {
+        return (i % 2 == 1) ? stepSeconds() * swing / 100.0 : 0;
+    }
+
+    /** Whether a track sounds in a jam: not muted, and soloed if any track is. */
+    public boolean audible(Track t) {
+        boolean anySolo = false;
+        for (Track x : tracks)
+            anySolo |= x.solo;
+        return !t.muted && (!anySolo || t.solo);
+    }
+
+    /** The project as a playable song, rendered now: what the Play stage and Loop in game play. Muted tracks are silent. */
     public Song toSong() {
         List<Song.Part> parts = new ArrayList<>();
         for (Track t : tracks)
-            parts.add(new Song.Part(t.name, isDrums(t) ? 116 : 81, isDrums(t), notes(t)));
+            parts.add(new Song.Part(t.name, isDrums(t) ? 116 : 81, isDrums(t), audible(t) ? notes(t) : new ArrayList<>()));
         return new Song(name, parts, AcidKnobs.current().toText(), length());
     }
 
@@ -229,6 +251,7 @@ public final class TrackProject {
         JSONObject o = new JSONObject();
         o.put("name", name);
         o.put("bpm", bpm);
+        o.put("swing", swing);
         JSONArray ts = new JSONArray();
         for (Track t : tracks) {
             JSONObject j = new JSONObject();
@@ -236,6 +259,10 @@ public final class TrackProject {
             j.put("kind", t.kind.name());
             j.put("chain", t.chain);
             j.put("slot", t.slot);
+            j.put("muted", t.muted);
+            j.put("solo", t.solo);
+            if (t.kind == Kind.DRUMS)
+                j.put("kit", "machine");
             if (t.kind == Kind.NOTES) {
                 JSONArray ns = new JSONArray();
                 for (Song.Note n : t.notes)
@@ -258,6 +285,7 @@ public final class TrackProject {
     public static TrackProject fromJson(JSONObject o) {
         TrackProject p = new TrackProject(o.optString("name", "Untitled"));
         p.bpm = Math.max(40, Math.min(220, o.optInt("bpm", 125)));
+        p.swing = Math.max(0, Math.min(50, o.optInt("swing", 0)));
         JSONArray ts = o.optJSONArray("tracks");
         for (int i = 0; ts != null && i < ts.length(); i++) {
             JSONObject j = ts.optJSONObject(i);
@@ -272,6 +300,8 @@ public final class TrackProject {
             Track t = new Track(j.optString("name", "Track"), kind);
             t.chain = j.optString("chain", "");
             t.slot = Math.max(0, Math.min(3, j.optInt("slot", 0)));
+            t.muted = j.optBoolean("muted", false);
+            t.solo = j.optBoolean("solo", false);
             if (kind == Kind.NOTES) {
                 JSONArray ns = j.optJSONArray("notes");
                 for (int k = 0; ns != null && k < ns.length(); k++) {
@@ -288,6 +318,11 @@ public final class TrackProject {
                     if (pj != null)
                         t.patterns[k] = AcidPattern.fromJson(pj);
                 }
+                /* Drum tracks from before the drum machine had one sound per step: kick, hat, clap. */
+                if (kind == Kind.DRUMS && !"machine".equals(j.optString("kit")))
+                    for (AcidPattern pat : t.patterns)
+                        for (int k = 0; k < AcidPattern.STEPS; k++)
+                            pat.note[k] = pat.note[k] == 1 ? 1 << Drum909.HAT_CLOSED : pat.note[k] == 2 ? 1 << Drum909.CLAP : 1 << Drum909.KICK;
             }
             p.tracks.add(t);
         }

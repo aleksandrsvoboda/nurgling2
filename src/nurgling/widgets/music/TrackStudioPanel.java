@@ -21,6 +21,7 @@ import nurgling.music.SongLibrary;
 import nurgling.music.acid.AcidKnobs;
 import nurgling.music.acid.AcidPattern;
 import nurgling.music.acid.AcidPreview;
+import nurgling.music.acid.Drum909;
 import nurgling.music.studio.Stage;
 import nurgling.music.studio.TrackProject;
 import nurgling.widgets.nsettings.Panel;
@@ -51,7 +52,8 @@ public class TrackStudioPanel extends Panel {
     private Song importSong = null;
 
     private final Dropbox<String> projectBox;
-    private final TextEntry nameEntry, bpmEntry, trackName, chainEntry;
+    private final TextEntry nameEntry, bpmEntry, swingEntry, trackName, chainEntry;
+    private final Button muteBtn, soloBtn;
     private TextEntry stepsEntry;
     private final Widget trackRow, patternRow, notesRow;
     private final List<Button> slotButtons = new ArrayList<>();
@@ -64,6 +66,7 @@ public class TrackStudioPanel extends Panel {
     private final AcidPreview preview = new AcidPreview();
     private String shownTracks = null;
     private int shownSlot = -2;
+    private boolean shownSolo = false;
 
     public TrackStudioPanel() {
         super(L10n.get("music.studio.title"));
@@ -92,6 +95,17 @@ public class TrackStudioPanel extends Panel {
                 }
             }
         }, bl.pos("ur").add(UI.scale(4, 0)));
+        Label swl = add(new Label(L10n.get("music.studio.swing")), bpmEntry.pos("ur").add(UI.scale(12, 0)));
+        swingEntry = add(new TextEntry(UI.scale(32), "0") {
+            @Override protected void changed() {
+                super.changed();
+                try {
+                    project.swing = Math.max(0, Math.min(50, Integer.parseInt(text().trim())));
+                    edited();
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }, swl.pos("ur").add(UI.scale(4, 0)));
         Label nl = add(new Label(L10n.get("acidseq.song_name")), Coord.of(x, UI.scale(74)));
         nameEntry = add(new TextEntry(UI.scale(200), ""), nl.pos("ur").add(UI.scale(6, -2)));
         add(new Button(UI.scale(130), L10n.get("music.save_library"), this::saveToLibrary), nameEntry.pos("ur").add(UI.scale(6, -3)));
@@ -110,7 +124,22 @@ public class TrackStudioPanel extends Panel {
                 }
             }
         }, Coord.of(x, UI.scale(138)));
-        add(new Button(UI.scale(80), L10n.get("music.studio.remove"), this::removeTrack), trackName.pos("ur").add(UI.scale(4, -3)));
+        Button rm = add(new Button(UI.scale(80), L10n.get("music.studio.remove"), this::removeTrack), trackName.pos("ur").add(UI.scale(4, -3)));
+        /* Jam: mute and solo, heard from the next pass, in game and on the PC. */
+        muteBtn = add(new Button(UI.scale(64), L10n.get("music.studio.mute"), () -> {
+            if (track != null) {
+                track.muted = !track.muted;
+                shownTracks = null;
+                edited();
+            }
+        }), rm.pos("ur").add(UI.scale(12, 0)));
+        soloBtn = add(new Button(UI.scale(64), L10n.get("music.studio.solo"), () -> {
+            if (track != null) {
+                track.solo = !track.solo;
+                shownTracks = null;
+                edited();
+            }
+        }), muteBtn.pos("ur").add(UI.scale(4, 0)));
         Label il = add(new Label(L10n.get("music.studio.import")), Coord.of(x, UI.scale(170)));
         importSongBox = add(new Dropbox<String>(UI.scale(180), 12, UI.scale(18)) {
             @Override protected String listitem(int i) { return songs.get(i); }
@@ -261,6 +290,7 @@ public class TrackStudioPanel extends Panel {
         projectBox.sel = projects.contains(name) ? projects.get(projects.indexOf(name)) : null;
         nameEntry.settext(project.name);
         bpmEntry.settext(String.valueOf(project.bpm));
+        swingEntry.settext(String.valueOf(project.swing));
         pickTrack(project.tracks.isEmpty() ? null : project.tracks.get(0));
     }
 
@@ -374,8 +404,13 @@ public class TrackStudioPanel extends Panel {
                 final TrackProject.Track tr = t;
                 String label = t.name.length() > 14 ? t.name.substring(0, 13) + "\u2026" : t.name;
                 Button b = trackRow.add(new Button(UI.scale(100), label, () -> pickTrack(tr)), Coord.of(bx, 0));
+                /* Picked: orange; muted (or silenced by another's solo): grey; soloed: yellow. */
                 if (t == track)
                     b.change(label, StepGrid.NOTE);
+                else if (!project.audible(t))
+                    b.change(label, new Color(110, 110, 110));
+                else if (t.solo)
+                    b.change(label, new Color(230, 200, 70));
                 bx = b.pos("ur").x + UI.scale(4);
             }
         Button a = trackRow.add(new Button(UI.scale(64), L10n.get("music.studio.add303"), () -> addTrack(TrackProject.Kind.SYNTH)), Coord.of(bx + UI.scale(6), 0));
@@ -428,12 +463,29 @@ public class TrackStudioPanel extends Panel {
     private void randomise() {
         if (track == null)
             return;
-        AcidPattern p = AcidPattern.random(new Random());
-        if (track.kind == TrackProject.Kind.DRUMS)
-            for (int s = 0; s < AcidPattern.STEPS; s++)
-                p.note[s] = s % 4 == 0 ? 0 : (s % 2 == 0 ? 1 : (p.note[s] % 3));
+        Random r = new Random();
+        AcidPattern p = track.kind == TrackProject.Kind.DRUMS ? randomBeat(r) : AcidPattern.random(r);
         track.patterns[track.slot] = p;
         edited();
+    }
+
+    /** A beat to start from: four on the floor, claps on 2 and 4, hats between, the rest by chance. */
+    static AcidPattern randomBeat(Random r) {
+        AcidPattern p = new AcidPattern();
+        for (int s = 0; s < AcidPattern.STEPS; s++) {
+            int m = 0;
+            if (s % 4 == 0 || r.nextInt(10) == 0) m |= 1 << Drum909.KICK;
+            if (s % 8 == 4) m |= 1 << (r.nextBoolean() ? Drum909.CLAP : Drum909.SNARE);
+            if (s % 4 == 2) m |= 1 << (r.nextInt(3) == 0 ? Drum909.HAT_CLOSED : Drum909.HAT_OPEN);
+            else if (r.nextInt(3) > 0) m |= 1 << Drum909.HAT_CLOSED;
+            if (s > 12 && r.nextInt(5) == 0) m |= 1 << (Drum909.TOM_LO + r.nextInt(3));
+            if (r.nextInt(14) == 0) m |= 1 << Drum909.RIM;
+            if (s == 0 && r.nextInt(3) == 0) m |= 1 << Drum909.CRASH;
+            p.note[s] = m;
+            p.on[s] = m != 0;
+            p.accent[s] = s % 8 == 0 || r.nextInt(8) == 0;
+        }
+        return p;
     }
 
     /* --------------------------------------------------------- note editing */
@@ -492,8 +544,8 @@ public class TrackStudioPanel extends Panel {
         }
         if (project == null)
             return;
-        Song s = project.toSong();
-        preview.play(s.parts, s.length, 2, AcidKnobs.current());
+        TrackProject p = project;
+        preview.live(p::toSong, AcidKnobs::current, AcidKnobs::drums);
     }
 
     private Stage stage() {
@@ -560,11 +612,19 @@ public class TrackStudioPanel extends Panel {
         StringBuilder sig = new StringBuilder();
         if (project != null)
             for (TrackProject.Track t : project.tracks)
-                sig.append(t.name).append('|');
+                sig.append(t.name).append(t.muted ? 'm' : '-').append(t.solo ? 's' : '-').append('|');
         sig.append(track == null ? "" : track.name).append(track == null ? 0 : System.identityHashCode(track));
         if (!sig.toString().equals(shownTracks)) {
             shownTracks = sig.toString();
             rebuildTracks();
+        }
+        String mt = L10n.get(track != null && track.muted ? "music.studio.unmute" : "music.studio.mute");
+        if (!mt.equals(muteBtn.text.text))
+            muteBtn.change(mt);
+        boolean solo = track != null && track.solo;
+        if (solo != shownSolo) {
+            shownSolo = solo;
+            soloBtn.change(L10n.get("music.studio.solo"), solo ? new Color(230, 200, 70) : Color.WHITE);
         }
         int slot = track == null ? -1 : track.slot;
         if (slot != shownSlot) {

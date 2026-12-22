@@ -21,7 +21,14 @@ public final class AcidOutgoing {
     private static final ThreadLocal<Boolean> TIE = new ThreadLocal<>();
 
     private static final class WndState {
-        final AcidTagger tagger = new AcidTagger(AcidKnobs::current);
+        final AcidTagger tagger;
+
+        /** A Drum's keyboard sends the drum machine's knobs; every other instrument the 303's. */
+        WndState(Widget wnd) {
+            boolean drum = wnd instanceof haven.Window && ((haven.Window) wnd).cap != null
+                    && ((haven.Window) wnd).cap.toLowerCase(java.util.Locale.ROOT).contains("drum");
+            tagger = new AcidTagger(drum ? AcidKnobs::drums : AcidKnobs::current);
+        }
     }
 
     private static final Map<Widget, WndState> STATE = new WeakHashMap<>();
@@ -61,7 +68,7 @@ public final class AcidOutgoing {
         double t = (Float) args[1];
         WndState st;
         synchronized (STATE) {
-            st = STATE.computeIfAbsent(sender, k -> new WndState());
+            st = STATE.computeIfAbsent(sender, WndState::new);
         }
         synchronized (st) {
             double sent = play ? st.tagger.play(key, t, accent) : st.tagger.stop(key, t, tie);
