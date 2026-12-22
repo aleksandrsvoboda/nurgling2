@@ -1345,6 +1345,10 @@ public class VkEnvironment implements Environment {
 	}
     }
 
+    public void stats(Collection<String> buf) {
+	buf.add(stats());
+    }
+
     public String stats() {
 	return(String.format("Vulkan: progs %d, pipelines %d, %s", nprog, npipes.get(), exec.stats()));
     }

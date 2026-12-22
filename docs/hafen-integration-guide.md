@@ -371,9 +371,9 @@ For the next hafen integration:
 
 ---
 
-**Last Updated:** 2026-08-26
-**Last Integration:** hafen-integration-2026-08b (merge commit 372bac1d0, branch off master)
-**Hafen Commits Integrated:** 57 commits (merge-base f4b86b855 → hafen/master bbfc4d728)
+**Last Updated:** 2026-12-22
+**Last Integration:** hafen-integration-2026-12 (branch off master 099fbfe5a)
+**Hafen Commits Integrated:** 174 commits (merge-base bbfc4d728 → hafen/master 2b4716081)
 
 > Note: The Feb 2026 reference above (57d9570b2 / d58dcb242) is historical and is
 > NOT in the current master's ancestry — a later, undocumented integration brought
@@ -794,3 +794,63 @@ of a round can be this small even when the commit count is not — and conversel
   (moves to Completed, leaves the tracker); abandon/lose one (disappears from both).
   Then confirm the nurgling quest tracker panel still shows objectives, givers and
   targets. Not pushed.
+
+### December 2026 integration (174 commits — toolkit input events, modular login) — MEDIUM
+
+Merge-base `bbfc4d728` → hafen/master `2b4716081`, branch `hafen-integration-2026-12`
+(off master `099fbfe5a`). **16 conflicts**; `Session.PVER` stays **32**, so no wire
+format moved. Most of the +10,000 lines are `opt/panama/**` (Windows IME/COM,
+Cocoa, PulseAudio), which only builds on JDK ≥ 22 and is identical to upstream.
+
+- **Theme 1 — AWT events are gone from the UI entry points.** `UI.keydown/keyup/
+  mousedown/mouseup/mousemove/mousewheel` take `Toolkit.*Event`, `setmods` takes a
+  `Set<Key.Mod>`, `KbdEvent` wraps a `Toolkit.KeyEvent` (`tkev()`; `.awt`, `.code`,
+  `.mods` and `.c` still work), and `KeyMatch` is abstract with one subclass per kind
+  of match. `match()` takes the widget event, not `ev.awt`.
+  - `KeyMatch`: took hafen's file and re-added three things: `keycode()` (belts save
+    and draw keys by AWT code; `code` only exists on `CodeMatch` now), names from
+    `KeyEvent.getKeyText` and matching by plain key code (both so binds do not depend
+    on the keyboard layout), and code 0 never matching.
+  - Nurgling callers ported: `NUI`, `NGameUI`, `SquadView`, `CommanderKeys`,
+    `NToolBeltProp`, `NKeyBindButton`, `NTextArea`, `MapPopout`.
+    `SquadKeyHandler` still takes the AWT event on purpose: plugins implement it.
+- **Theme 2 — modular `Bootstrap`.** Logging in runs on a "Session connector" thread
+  and can be cancelled (`"cancel"` from the login screen). Took hafen's structure and
+  re-grafted the factory, `preRun`, `createRemoteUI`, `gameaddrs`, `wakeForSwitch`,
+  `NLoginScreen` and the character-selection cover.
+  - **⚠ Messages nobody is listening for are now dropped**, where the old code queued
+    them. `getmsg` therefore takes a `ready` callback that sends the `login` prompt
+    only once the handler is registered (auto-login answers at once), and a session
+    switch asked for while connecting is kept in `switchpend`.
+  - `NLoginScreen` overrides `uimsg`, so hafen's Cancel button never shows there:
+    `NLoginPanel` has its own (Escape works too).
+- **Theme 3 — GL submission.** `GLEnvironment` lost its shape and gained
+  `Submission`; the async-shader poll went into `Submission.accept`.
+  `Environment.stats(Collection)` replaces `numprogs()`/`memstats()`, and
+  `VkEnvironment` implements it.
+- **`AWTToolkit.sizing`:** both sides had fixed the same window-shrinks-on-restore bug.
+  Kept hafen's, deleted nurgling's `fsz` helper.
+- **Files git cannot flag, found by hand:** `MainFrame` (fork of `Client.main2`:
+  `ErrorHandler.addiprops(Utils.useragent)`, `errorsent()` exits), `BackgroundLogin`
+  and `WebSeat` (own login flows; `tryauth` now throws `InterruptedException`).
+  Add these to the list of forks to check every round.
+- **Upstream bugs fixed here, marked `nurgling:`** — drop them if hafen fixes them:
+  `submission()` returns null for an empty render (JOGL and LWJGL crashed on it);
+  `JOGLEnvironment.dispose` never set `invalid` and `submit` never woke `submitwait()`;
+  `MapView.Clicklist.get/fuzzyget` went on to read out of bounds after reporting null;
+  `Utils.useragent` was a plain map shared between threads.
+- **New for players:** Shift+right-click on an inventory sorts/compacts it, Cancel while
+  logging in, profiler key bound by position instead of by character.
+- **Checking a merge:** compare nurgling's diff against upstream before
+  (`git diff <merge-base> <old master>`) and after (`git diff hafen/master`), per file.
+  Any line only in the first was lost in the merge. This covers auto-merged files too.
+- **Status:** full rebuild succeeds; the source also compiles on JDK 17 (CI) and
+  `opt/panama` on JDK 25. 691 unit tests pass (`TexLayerTest` does not compile, as
+  before). Checked in a running client against a dead auth server on GL, Vulkan and the
+  Vulkan frame bridge: typing, Escape and button cancel, refused connection. Checked in
+  a simulated world: window hotkeys, Shift inspect, console, multi-line text, inventory
+  compaction menu, belt key saving, pop-out map keys, minimise/restore, and two bots.
+  **Not checked:** a real login, switching session from the login screen, the server's
+  answer to `compact`, bot-mode auto-login, a clicked belt key, Commander-mode keys.
+  `-Dhaven.toolkit=lwjgl` does not start: `lwjgl-awt` does not match the bundled
+  lwjgl 3.4.1. The merge did not change those jars.

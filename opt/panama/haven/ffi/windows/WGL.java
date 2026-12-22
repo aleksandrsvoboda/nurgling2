@@ -29,6 +29,7 @@ package haven.ffi.windows;
 import haven.*;
 import haven.ffi.*;
 import haven.ffi.gl.*;
+import java.util.*;
 import java.nio.*;
 import java.lang.invoke.*;
 import java.lang.foreign.*;
@@ -51,6 +52,7 @@ public abstract class WGL {
     public static final int ERROR_INVALID_PROFILE_ARB = 0x2096;
 
     abstract MemorySegment wglGetProcAddress(String name);
+    abstract MemorySegment proclookup(String name);
     public abstract Handle wglCreateContext(Handle hDC);
     public abstract void wglDeleteContext(Handle hGLRC);
     public abstract void wglMakeCurrent(Handle hDC, Handle hGLRC);
@@ -64,7 +66,7 @@ public abstract class WGL {
 	private static final MemoryLayout HDC = Win32.Win64Unicode.HDC;
 	private static final MemoryLayout LPCSTR = ADDRESS;
 	static final MemoryLayout HGLRC = HANDLE;
-	private final SymbolLookup opengl32 = SymbolLookup.libraryLookup("OPENGL32.DLL", Arena.global());
+	private final SymbolLookup opengl32 = loadlib("OPENGL32.DLL", Arena.global());
 	private final Win32 win = Win32.get();
 
 	private final MethodHandle wglGetProcAddress = ld.downcallHandle(opengl32.find("wglGetProcAddress").get(), FunctionDescriptor.of(ADDRESS, LPCSTR));
@@ -73,11 +75,18 @@ public abstract class WGL {
 	    try(Arena st = Arena.ofConfined()) {
 		rv = (MemorySegment)wglGetProcAddress.invoke(st.allocateFrom(name, Utils.ascii));
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	    if(nullp(rv))
 		return(null);
 	    return(rv);
+	}
+
+	MemorySegment proclookup(String name) {
+	    Optional<MemorySegment> builtin = opengl32.find(name);
+	    if(builtin.isPresent())
+		return(builtin.get());
+	    return(wglGetProcAddress(name));
 	}
 
 	private MethodHandle lookup(String name, FunctionDescriptor sig) {
@@ -93,7 +102,7 @@ public abstract class WGL {
 	    try {
 		rv = (MemorySegment)wglCreateContext.invoke(hDC.bits);
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	    if(nullp(rv))
 		throw(win.lasterror());
@@ -106,7 +115,7 @@ public abstract class WGL {
 	    try {
 		rv = (int)wglDeleteContext.invoke(hGLRC.bits);
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	    if(rv == 0)
 		throw(win.lasterror());
@@ -118,7 +127,7 @@ public abstract class WGL {
 	    try {
 		rv = (int)wglMakeCurrent.invoke(hDC.bits, nhandle(hGLRC));
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	    if(rv == 0)
 		throw(win.lasterror());
@@ -130,7 +139,7 @@ public abstract class WGL {
 	    try {
 		rv = (MemorySegment)wglGetCurrentDC.invoke();
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	    if(nullp(rv))
 		throw(null);
@@ -146,7 +155,7 @@ public abstract class WGL {
 		try {
 		    rv = (MemorySegment)wglGetExtensionsStringARB.invoke(hDC.bits);
 		} catch(Throwable e) {
-		    throw(new RuntimeException(e));
+		    throw(new InvocationException(e));
 		}
 		if(nullp(rv))
 		    return(null);
@@ -161,7 +170,7 @@ public abstract class WGL {
 		try {
 		    rv = (MemorySegment)wglGetExtensionsStringEXT.invoke();
 		} catch(Throwable e) {
-		    throw(new RuntimeException(e));
+		    throw(new InvocationException(e));
 		}
 		if(nullp(rv))
 		    return(null);
@@ -184,7 +193,7 @@ public abstract class WGL {
 		    try {
 			rv = (MemorySegment)wglCreateContextAttribsARB.invoke(hDC.bits, nhandle(hshareContext), acopy);
 		    } catch(Throwable e) {
-			throw(new RuntimeException(e));
+			throw(new InvocationException(e));
 		    }
 		    if(nullp(rv))
 			throw(win.lasterror());
@@ -200,7 +209,7 @@ public abstract class WGL {
 		try {
 		    rv = (int)wglSwapIntervalEXT.invoke(interval);
 		} catch(Throwable e) {
-		    throw(new RuntimeException(e));
+		    throw(new InvocationException(e));
 		}
 		if(rv == 0)
 		    throw(win.lasterror());
@@ -221,8 +230,8 @@ public abstract class WGL {
 
     class Resolved extends OpenGL.Base {
 	protected MethodHandle lookup(String name, FunctionDescriptor sig, Linker.Option... options) {
-	    MemorySegment addr = wglGetProcAddress(name);
-	    if(nullp(addr))
+	    MemorySegment addr = proclookup(name);
+	    if(addr == null)
 		return(null);
 	    return(ld.downcallHandle(addr, sig, options));
 	}
@@ -236,9 +245,8 @@ public abstract class WGL {
     public static WGL get() {
 	if(instance == null) {
 	    synchronized(WGL.class) {
-		if(instance == null) {
-		    instance = new Opengl32_dll();
-		}
+		if(instance == null)
+		    instance = tryload("WGL", Opengl32_dll::new);
 	    }
 	}
 	return(instance);

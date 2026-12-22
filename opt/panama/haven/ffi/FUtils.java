@@ -49,8 +49,10 @@ public class FUtils {
     public static StructLayout struct(MemoryLayout... decl) {
 	List<MemoryLayout> padded = new ArrayList<>(decl.length);
 	long off = 0;
+	long maxalg = 1;
 	for(int i = 0; i < decl.length; i++) {
 	    long alg = decl[i].byteAlignment();
+	    maxalg = Math.max(alg, maxalg);
 	    long noff = ((off + alg - 1) / alg) * alg;
 	    if(noff > off) {
 		padded.add(MemoryLayout.paddingLayout(noff - off));
@@ -59,6 +61,8 @@ public class FUtils {
 	    padded.add(decl[i]);
 	    off += decl[i].byteSize();
 	}
+	if(off % maxalg != 0)
+	    padded.add(MemoryLayout.paddingLayout(maxalg - (off % maxalg)));
 	return(MemoryLayout.structLayout(padded.toArray(new MemoryLayout[0])));
     }
 
@@ -125,6 +129,31 @@ public class FUtils {
 	    return(ABI.ld.upcallStub(h, FunctionDescriptor.ofVoid(ptypes), alloc));
 	else
 	    return(ABI.ld.upcallStub(h, FunctionDescriptor.of(rtype, ptypes), alloc));
+    }
+
+    public static <T> T upcallwrap(Supplier<T> task, T eret) {
+	try {
+	    return(task.get());
+	} catch(Throwable t) {
+	    Thread.UncaughtExceptionHandler h = Thread.currentThread().getUncaughtExceptionHandler();
+	    if(h == null)
+		new Warning(t, "Uncaught exception in upcall").issue();
+	    else
+		h.uncaughtException(Thread.currentThread(), t);
+	    return(eret);
+	}
+    }
+
+    public static void upcallwrap(Runnable task) {
+	try {
+	    task.run();
+	} catch(Throwable t) {
+	    Thread.UncaughtExceptionHandler h = Thread.currentThread().getUncaughtExceptionHandler();
+	    if(h == null)
+		new Warning(t, "Uncaught exception in upcall").issue();
+	    else
+		h.uncaughtException(Thread.currentThread(), t);
+	}
     }
 
     public static String fmtstruct(String name, MemorySegment mem, StructLayout desc) {
@@ -201,6 +230,22 @@ public class FUtils {
 	return(memcpy(new byte[len], src, 0, soff, len));
     }
 
+    public static short[] memcpys(short[] dst, MemorySegment src, int doff, long soff, int num) {
+	MemorySegment.copy(src, soff, MemorySegment.ofArray(dst), doff * 2, num * 2);
+	return(dst);
+    }
+    public static short[] memcpys(MemorySegment src, long soff, int len) {
+	return(memcpys(new short[len], src, 0, soff, len));
+    }
+
+    public static int[] memcpyi(int[] dst, MemorySegment src, int doff, long soff, int num) {
+	MemorySegment.copy(src, soff, MemorySegment.ofArray(dst), doff * 4, num * 4);
+	return(dst);
+    }
+    public static int[] memcpyi(MemorySegment src, long soff, int len) {
+	return(memcpyi(new int[len], src, 0, soff, len));
+    }
+
     public static MemorySegment memcpya(MemorySegment src, long soff, int len) {
 	MemorySegment buf = MemorySegment.ofArray(new long[(len + 7) >> 3]);
 	MemorySegment.copy(src, soff, buf, 0, len);
@@ -271,11 +316,11 @@ public class FUtils {
 		long v;
 		try {
 		    if(f.getType() == Byte.TYPE)
-			v = f.getByte(null);
+			v = f.getByte(null) & 0xffl;
 		    else if(f.getType() == Short.TYPE)
-			v = f.getShort(null);
+			v = f.getShort(null) & 0xffffl;
 		    else if(f.getType() == Integer.TYPE)
-			v = f.getInt(null);
+			v = f.getInt(null) & 0xffffffffl;
 		    else if(f.getType() == Long.TYPE)
 			v = f.getLong(null);
 		    else
@@ -296,8 +341,28 @@ public class FUtils {
 	return(ret);
     }
 
-    private static Collection<Path> libpath = null;
+    public static String constname(Class<?> cl, int val) {
+	return(constname(cl, val & 0xffffffffl));
+    }
+
+    public static SymbolLookup loadlib(Path name, Arena arena) {
+	try {
+	    return(SymbolLookup.libraryLookup(name, arena));
+	} catch(IllegalArgumentException e) {
+	    throw(new MissingLibrary(String.valueOf(name), e));
+	}
+    }
+
     public static SymbolLookup loadlib(String name, Arena arena) {
+	try {
+	    return(SymbolLookup.libraryLookup(name, arena));
+	} catch(IllegalArgumentException e) {
+	    throw(new MissingLibrary(name, e));
+	}
+    }
+
+    private static Collection<Path> libpath = null;
+    public static SymbolLookup jloadlib(String name, Arena arena) {
 	Collection<Path> libpath;
 	synchronized(FUtils.class) {
 	    if(FUtils.libpath == null) {
@@ -333,12 +398,38 @@ public class FUtils {
 	if(libpath != null) {
 	    for(Path p : libpath) {
 		try {
-		    return(SymbolLookup.libraryLookup(p.resolve(name), arena));
-		} catch(IllegalArgumentException e) {
-		    e.printStackTrace();
-		}
+		    return(loadlib(p.resolve(name), arena));
+		} catch(MissingLibrary e) {}
 	    }
 	}
-	return(SymbolLookup.libraryLookup(name, arena));
+	return(loadlib(name, arena));
+    }
+
+    @SafeVarargs
+    public static <T> T tryload(String name, Supplier<? extends T>... libraries) {
+	List<MissingLibrary> missing = new ArrayList<>();
+	for(Supplier<? extends T> lib : libraries) {
+	    try {
+		return(lib.get());
+	    } catch(MissingLibrary e) {
+		missing.add(e);
+	    } catch(LibraryLoadException e) {
+		throw(e);
+	    } catch(RuntimeException e) {
+		new Warning(e, "unexpected error when loading " + name).issue();
+		throw(new LibraryLoadException("unexpected error when loading " + name, e));
+	    }
+	}
+	if(missing.size() == 1)
+	    throw(missing.get(0));
+	MissingLibrary e = new MissingLibrary("found no implementation of " + name);
+	missing.forEach(e::addSuppressed);
+	throw(e);
+    }
+
+    static {
+	Console.setscmd("nativedie", (cons, args) -> {
+	    cons.out.println(getint(MemorySegment.NULL.reinterpret(Long.MAX_VALUE), 0, ValueLayout.JAVA_LONG, false));
+	});
     }
 }

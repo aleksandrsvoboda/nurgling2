@@ -50,11 +50,8 @@ public abstract class GLEnvironment implements Environment {
     final List<GLQuery> queries = new LinkedList<>(); // Synchronized on drawmon
     final Queue<Runnable> callbacks = new LinkedList<>();
     Thread cbthread = null;
-    final Queue<GLRender> submitted = new LinkedList<>();
-    Area wnd;
     private GLRender prep = null;
     private Applier curstate = new Applier(this);
-    private boolean invalid = false;
 
     public static class HardwareException extends UnavailableException {
 	public final Caps caps;
@@ -172,15 +169,15 @@ public abstract class GLEnvironment implements Environment {
     }
 
     static enum MemStats {
-	INDICES, VERTICES, TEXTURES, VAOS, FBOS
+	INDICES, VERTICES, TEXTURES,
+	VAOS, FBOS, SHADERS, PROGRAMS
     }
     final int[] stats_obj = new int[MemStats.values().length];
     final long[] stats_mem = new long[MemStats.values().length];
 
     protected abstract Caps mkcaps(GL initgl);
 
-    public GLEnvironment(GL initgl, Area wnd) {
-	this.wnd = wnd;
+    public GLEnvironment(GL initgl) {
 	this.caps = mkcaps(initgl);
 	this.caps.checkreq();
 	this.parallelsc = asyncshaders.get() &&
@@ -224,14 +221,6 @@ public abstract class GLEnvironment implements Environment {
 
     public GLDrawList drawlist() {
 	return(new GLDrawList(this));
-    }
-
-    public void reshape(Area wnd) {
-	this.wnd = wnd;
-    }
-
-    public Area shape() {
-	return(wnd);
     }
 
     private void ckcbt() {
@@ -346,63 +335,88 @@ public abstract class GLEnvironment implements Environment {
 	    System.err.println();
     }
 
-    public void process(GL gl) {
-	GLRender prep;
-	Collection<GLRender> copy;
-	synchronized(submitted) {
-	    /* It is important to fetch the submitted renders before
-	     * prep, so that additional once aren't submitted during
-	     * processing that haven't been prepared. */
-	    copy = new ArrayList<>(submitted);
-	    submitted.clear();
+    protected void process(GL gl, GLRender ctx, Consumer<GL> cmd) {
+	cmd.accept(gl);
+    }
+
+    public class Submission implements Consumer<GL>, Abortable {
+	public final GLRender cmd;
+
+	Submission(GLRender cmd) {
+	    this.cmd = cmd;
 	}
-	synchronized(prepmon) {
-	    prep = this.prep;
-	    this.prep = null;
-	}
-	try {
-	    synchronized(drawmon) {
-		checkqueries(gl);
-		if((prep != null) && (prep.gl != null)) {
-		    BufferBGL xf = new BufferBGL(16);
-		    this.curstate.apply(xf, prep.init);
-		    xf.run(gl);
-		    prep.gl.run(gl);
-		    this.curstate = prep.state;
-		    try {
-			GLException.checkfor(gl, this);
-		    } catch(Exception exc) {
-			throw(new BGL.BGLException(prep.gl, null, exc));
+
+	public void accept(GL gl) {
+	    GLEnvironment env = GLEnvironment.this;
+	    GLRender prep;
+	    synchronized(prepmon) {
+		prep = env.prep;
+		env.prep = null;
+	    }
+	    if((prep != null) && (prep.gl == null)) {
+		prep.dispose();
+		prep = null;
+	    }
+	    try {
+		synchronized(drawmon) {
+		    process(gl, cmd, env::checkqueries);
+		    if(prep != null) {
+			BufferBGL xf = new BufferBGL(16);
+			env.curstate.apply(xf, prep.init);
+			process(gl, cmd, xf::run);
+			process(gl, cmd, prep.gl::run);
+			env.curstate = prep.state;
+			try {
+			    process(gl, cmd,x -> GLException.checkfor(x, env));
+			} catch(Exception exc) {
+			    throw(new BGL.BGLException(prep.gl, null, exc));
+			}
+			prep.dispose();
 		    }
-		    prep.dispose();
-		}
-		pollprogs(gl);
-		for(GLRender cmd : copy) {
+		    process(gl, cmd, env::pollprogs);
 		    BufferBGL xf = new BufferBGL(16);
-		    this.curstate.apply(xf, cmd.init);
-		    xf.run(gl);
-		    cmd.gl.run(gl);
-		    this.curstate = cmd.state;
+		    env.curstate.apply(xf, cmd.init);
+		    process(gl, cmd, xf::run);
+		    process(gl, cmd, cmd.gl::run);
+		    env.curstate = cmd.state;
 		    try {
-			GLException.checkfor(gl, this);
+			process(gl, cmd, x -> GLException.checkfor(x, env));
 		    } catch(Exception exc) {
 			throw(new BGL.BGLException(cmd.gl, null, exc));
 		    }
 		    cmd.dispose();
+		    process(gl, cmd, env::checkqueries);
+		    process(gl, cmd, disposeall()::run);
+		    clean();
+		    if(debuglog)
+			process(gl, cmd, env::checkdebuglog);
 		}
-		checkqueries(gl);
-		disposeall().run(gl);
-		clean();
-		if(debuglog)
-		    checkdebuglog(gl);
+	    } catch(Exception e) {
+		for(Throwable c = e; c != null; c = c.getCause()) {
+		    if(c instanceof GLException)
+			((GLException)c).initenv(env);
+		}
+		throw(e);
 	    }
-	} catch(Exception e) {
-	    for(Throwable c = e; c != null; c = c.getCause()) {
-		if(c instanceof GLException)
-		    ((GLException)c).initenv(this);
-	    }
-	    throw(e);
 	}
+
+	public void abort() {
+	    cmd.gl.abort();
+	    cmd.dispose();
+	}
+    }
+
+    protected Submission submission(Render cmd) {
+	if(!(cmd instanceof GLRender))
+	    throw(new IllegalArgumentException("environment mismatch"));
+	GLRender gcmd = (GLRender)cmd;
+	if(gcmd.env != this)
+	    throw(new IllegalArgumentException("environment mismatch"));
+	if(gcmd.gl == null) {
+	    gcmd.dispose();
+	    return(null);
+	}
+	return(new Submission(gcmd));
     }
 
     public void finish(GL gl) throws InterruptedException {
@@ -412,37 +426,6 @@ public abstract class GLEnvironment implements Environment {
 	    if(!queries.isEmpty())
 		throw(new AssertionError("active queries left after glFinish"));
 	    synccallbacks();
-	}
-    }
-
-    public void submit(Render cmd) {
-	if(!(cmd instanceof GLRender))
-	    throw(new IllegalArgumentException("environment mismatch"));
-	GLRender gcmd = (GLRender)cmd;
-	if(gcmd.env != this)
-	    throw(new IllegalArgumentException("environment mismatch"));
-	boolean inv;
-	synchronized(submitted) {
-	    inv = invalid;
-	    if(gcmd.gl != null) {
-		if(!inv) {
-		    submitted.add(gcmd);
-		    submitted.notifyAll();
-		} else {
-		    gcmd.gl.abort();
-		}
-	    } else {
-		gcmd.dispose();
-	    }
-	}
-	if(inv)
-	    gcmd.dispose();
-    }
-
-    public void submitwait() throws InterruptedException {
-	synchronized(submitted) {
-	    while(submitted.peek() == null)
-		submitted.wait();
 	}
     }
 
@@ -1043,8 +1026,32 @@ public abstract class GLEnvironment implements Environment {
 	}
     }
 
-    public int numprogs() {return(nprog);}
     public Caps caps() {return(caps);}
+
+    public void stats(Collection<String> dst) {
+	StringBuilder buf = new StringBuilder();
+	MemStats[] sta = MemStats.values();
+	for(int i = 0; i < sta.length; i++) {
+	    if(stats_obj[i] > 0) {
+		if(buf.length() > 0)
+		    buf.append(" / ");
+		buf.append(String.format("%c %,d", sta[i].name().charAt(0), stats_obj[i]));
+	    }
+	}
+	if(buf.length() > 0)
+	    dst.add("V-Obj: " + buf.toString());
+
+	buf = new StringBuilder();
+	for(int i = 0; i < sta.length; i++) {
+	    if(stats_mem[i] > 0) {
+		if(buf.length() > 0)
+		    buf.append(" / ");
+		buf.append(String.format("%c %,d", sta[i].name().charAt(0), stats_mem[i]));
+	    }
+	}
+	if(buf.length() > 0)
+	    dst.add("V-Mem: " + buf.toString());
+    }
 
     public String memstats() {
 	StringBuilder buf = new StringBuilder();
@@ -1058,26 +1065,12 @@ public abstract class GLEnvironment implements Environment {
     }
 
     public void dispose() {
-	{
-	    Collection<GLRender> copy;
-	    synchronized(submitted) {
-		copy = new ArrayList<>(submitted);
-		submitted.clear();
-		invalid = true;
-	    }
-	    for(GLRender cmd : copy) {
-		cmd.gl.abort();
-		cmd.dispose();
-	    }
+	Collection<GLQuery> copy;
+	synchronized(drawmon) {
+	    copy = new ArrayList<>(queries);
+	    queries.clear();
 	}
-	{
-	    Collection<GLQuery> copy;
-	    synchronized(drawmon) {
-		copy = new ArrayList<>(queries);
-		queries.clear();
-	    }
-	    for(GLQuery query : copy)
-		query.abort();
-	}
+	for(GLQuery query : copy)
+	    query.abort();
     }
 }

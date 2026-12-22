@@ -6,7 +6,6 @@ import haven.render.Render;
 import nurgling.sessions.ThreadLocalUI;
 import nurgling.widgets.*;
 
-import java.awt.event.*;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Map;
@@ -169,12 +168,12 @@ public class NUI extends UI
     }
 
     @Override
-    public void keydown(KeyEvent ev)
+    public void keydown(Toolkit.KeyDownEvent ev)
     {
-        setmods(ev);
+        setmods(ev.mods());
         if (gui != null && gui.map != null)
         {
-            if (ev.getKeyCode() == KeyEvent.VK_SHIFT)
+            if (ev.sym() == Key.Std.SHIFT)
             {
                 core.isinspect = true;
                 return;
@@ -185,8 +184,9 @@ public class NUI extends UI
         try {
             /* UI.keydown, with the squad's Commander-mode keys between the focused widget and the global keys:
              * they must win over fight and belt keys, but never over a text field. */
-            if (!dispatch(root, new haven.Widget.KeyDownEvent(ev))) {
-                if (!nurgling.sessions.squad.SquadView.key(this, ev)) {
+            haven.Widget.KeyDownEvent kev = new haven.Widget.KeyDownEvent(ev);
+            if (!dispatch(root, kev)) {
+                if (!nurgling.sessions.squad.SquadView.key(this, kev)) {
                     /* Commander mode: the hidden character widgets (belts, menus) don't take hotkeys. */
                     final java.util.Set<haven.Widget> off = (gui != null && gui.commanderScreen.on())
                         ? gui.commanderScreen.hidden() : null;
@@ -239,11 +239,11 @@ public class NUI extends UI
     }
 
     @Override
-    public void mousedown(MouseEvent ev, Coord c, int button) {
+    public void mousedown(Toolkit.MouseDownEvent ev) {
         NUI previousUI = ThreadLocalUI.get();
         ThreadLocalUI.set(this);
         try {
-            super.mousedown(ev, c, button);
+            super.mousedown(ev);
         } finally {
             if (previousUI != null)
                 ThreadLocalUI.set(previousUI);
@@ -253,11 +253,11 @@ public class NUI extends UI
     }
 
     @Override
-    public void mouseup(MouseEvent ev, Coord c, int button) {
+    public void mouseup(Toolkit.MouseUpEvent ev) {
         NUI previousUI = ThreadLocalUI.get();
         ThreadLocalUI.set(this);
         try {
-            super.mouseup(ev, c, button);
+            super.mouseup(ev);
         } finally {
             if (previousUI != null)
                 ThreadLocalUI.set(previousUI);
@@ -267,11 +267,11 @@ public class NUI extends UI
     }
 
     @Override
-    public void mousewheel(MouseEvent ev, Coord c, int ia, double sa) {
+    public void mousewheel(Toolkit.MouseWheelEvent ev) {
         NUI previousUI = ThreadLocalUI.get();
         ThreadLocalUI.set(this);
         try {
-            super.mousewheel(ev, c, ia, sa);
+            super.mousewheel(ev);
         } finally {
             if (previousUI != null)
                 ThreadLocalUI.set(previousUI);
@@ -281,8 +281,9 @@ public class NUI extends UI
     }
 
     @Override
-    public void mousemove(MouseEvent ev, Coord c)
+    public void mousemove(Toolkit.MouseMoveEvent ev)
     {
+        Coord c = ev.wndc();
         NUI previousUI = ThreadLocalUI.get();
         ThreadLocalUI.set(this);
         try {
@@ -340,7 +341,7 @@ public class NUI extends UI
                     }
                 }
             }
-            super.mousemove(ev, c);
+            super.mousemove(ev);
         } finally {
             if (previousUI != null)
                 ThreadLocalUI.set(previousUI);
@@ -516,7 +517,6 @@ public class NUI extends UI
     /** Cached value of modifier flags to improve performance */
     private int cachedModFlags = -1;
     /** Last modifier state to detect changes */
-    private int lastModifiersNUI = -1;
     /** Timestamp of last inspect call */
     private long lastInspectTime = 0;
     /** Last coordinates of inspect call */
@@ -545,23 +545,12 @@ public class NUI extends UI
     }
 
     /**
-     * Optimized method to set modifiers with caching for performance enhancement.
-     * Avoids unnecessary calculations if modifiers remain unchanged.
-     * 
-     * @param ev Input event containing modifier information
+     * Sets the modifiers and drops what is cached from them.
      */
-    protected void setmods(InputEvent ev) {
-        int mod = ev.getModifiersEx();
-        if (lastModifiersNUI == mod) {
-            return;
-        }
-        lastModifiersNUI = mod;
-        
+    @Override
+    protected void setmods(java.util.Set<Key.Mod> mods) {
         boolean oldModshift = modshift;
-        modshift = (mod & InputEvent.SHIFT_DOWN_MASK) != 0;
-        modctrl = (mod & InputEvent.CTRL_DOWN_MASK) != 0;
-        modmeta = (mod & (InputEvent.META_DOWN_MASK | InputEvent.ALT_DOWN_MASK)) != 0;
-
+        super.setmods(mods);
         cachedModFlags = -1;
         
         // Reset tooltip cache when Shift state changes to force tooltip refresh

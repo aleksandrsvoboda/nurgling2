@@ -120,6 +120,7 @@ public class MainFrame {
 
 //	Config.cmdline(args);
 	status("start");
+	haven.error.ErrorHandler.addiprops(Utils.useragent);
 
 	/* Multi-session: nurgling login bootstrap. */
 	Bootstrap.setFactory(NBootstrap::new);
@@ -207,7 +208,7 @@ public class MainFrame {
 		final haven.error.ErrorHandler hg = new haven.error.ErrorHandler(new java.net.URI(ed).toURL());
 		hg.sethandler(new haven.error.ErrorGui(null) {
 			public void errorsent() {
-			    hg.interrupt();
+			    System.exit(1);
 			}
 		    });
 		g = hg;

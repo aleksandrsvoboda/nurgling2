@@ -41,7 +41,7 @@ public class NLoginPanel extends Widget {
     private TokenLine tokline;
     private CheckBox remember, obf;
     private Progress prog;
-    private Button forget, loginbtn;
+    private Button forget, loginbtn, cancelbtn;
     /** The saved account whose name is in the user field, or null for a password login. */
     private Account cur = null;
     private boolean busy = false, capson = false, capsok = true;
@@ -49,7 +49,7 @@ public class NLoginPanel extends Widget {
     /** Height the screen can give the form (-1: not told yet), and our height in the tallest mode. */
     private int budget = -1, stableh = 0;
 
-    public NLoginPanel(String confname, BiConsumer<AuthClient.Credentials, Boolean> submit) {
+    public NLoginPanel(String confname, BiConsumer<AuthClient.Credentials, Boolean> submit, Runnable cancel) {
         super(Coord.of(W, 0));
         this.confname = confname;
         this.submit = submit;
@@ -117,6 +117,9 @@ public class NLoginPanel extends Widget {
         // New UI: a matching pair of action buttons.
         forget = add(new Button(UI.scale(nurgling.styles.UITheme.on() ? 110 : 80), L10n.get("login.forget_me"), this::forgetcur));
         loginbtn = add(new Button(UI.scale(110), L10n.get("login.button"), this::enter));
+        cancelbtn = add(new Button(UI.scale(110), L10n.get("login.cancel"), cancel));
+        cancelbtn.setgkey(key_esc);
+        cancelbtn.visible = false;
 
         int running = SessionManager.getInstance().getAllSessions().size();
         if (running > 0)
@@ -275,6 +278,7 @@ public class NLoginPanel extends Widget {
         vis(remhint, !saved);
         vis(prog, busy);
         vis(loginbtn, !busy);
+        vis(cancelbtn, busy);
         vis(forget, !busy && saved);
         vis(keyhint, !busy && haslist);
         relayout();
@@ -345,6 +349,7 @@ public class NLoginPanel extends Widget {
         int barh = loginbtn.sz.y;
         if (prog.visible) {
             prog.move(Coord.of(0, y + ((barh - prog.sz.y) / 2)));
+            cancelbtn.move(Coord.of(W - cancelbtn.sz.x, y));
         } else {
             loginbtn.move(Coord.of(W - loginbtn.sz.x, y));
             if (forget.visible)
@@ -403,7 +408,7 @@ public class NLoginPanel extends Widget {
 
         public boolean keydown(KeyDownEvent ev) {
             if (busy)
-                return (true);
+                return (!key_esc.match(ev)); // Escape goes on to the Cancel button
             if (ev.code == KeyEvent.VK_UP) {
                 accounts.step(-1);
                 return (true);

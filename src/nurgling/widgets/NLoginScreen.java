@@ -127,7 +127,7 @@ public class NLoginScreen extends LoginScreen {
 
     @Override
     protected Widget mkcredbox() {
-        return (new NLoginPanel(confname, this::submit));
+        return (new NLoginPanel(confname, this::submit, () -> wdgmsg("cancel")));
     }
 
     /* The Steam button is part of the form (NLoginPanel), not loose on the art. */
@@ -201,6 +201,8 @@ public class NLoginScreen extends LoginScreen {
         if (msg == "login") {
             if (panel == null)
                 login.show();
+            /* Also how a cancelled attempt ends. */
+            pending = null;
             panel().ready();
             prompt = true;
             if (NConfig.isBotMod())

@@ -1207,7 +1207,8 @@ public class NGameUI extends GameUI
                 return false;
             }
             for (int i = 0; i < beltkeys.size(); i++) {
-                if ((beltkeys.get(i).key != null && ev.code == beltkeys.get(i).key.code && ui.modflags() == beltkeys.get(i).key.modmatch)) {
+                KeyMatch key = beltkeys.get(i).key;
+                if (key != null && key.keycode() != KeyEvent.VK_UNDEFINED && ev.code == key.keycode() && ui.modflags() == key.modmatch) {
                     keyact(slot(i));
                     return true;
                 }
@@ -1285,7 +1286,7 @@ public class NGameUI extends GameUI
             int mode  = 0;
             if( key != null)
             {
-                hotKey = KeyEvent.getKeyText(key.code);
+                hotKey = KeyEvent.getKeyText(key.keycode());
                 mode = key.modmatch;
 
                 if (NParser.checkName(hotKey, new NAlias("Num")))
@@ -1465,48 +1466,48 @@ public class NGameUI extends GameUI
         if(kb_atlas.key().match(ev)) { toggleCraftAtlas(); return true; }
         if(kb_discoveries.key().match(ev)) { toggleDiscoveryAtlas(); return true; }
         if(kb_compass.key().match(ev) && compass != null) { compass.toggle(); return true; }
-        if (nurgling.diagnostics.MovementTrace.capture.key().match(ev.awt)) {
+        if (nurgling.diagnostics.MovementTrace.capture.key().match(ev)) {
             nurgling.diagnostics.MovementTrace.trigger(ui);
             return true;
         }
-        if (FpsPanel.toggle.key().match(ev.awt)) {
+        if (FpsPanel.toggle.key().match(ev)) {
             FpsPanel.enabled(!FpsPanel.enabled());
             return true;
         }
-        if (kb_photo.key().match(ev.awt)) {
+        if (kb_photo.key().match(ev)) {
             photomode(!nurgling.render.Photo.on);
             return true;
         }
-        if (timersPanel != null && nurgling.widgets.timers.TimersPanel.kb_quickadd.key().match(ev.awt)) {
+        if (timersPanel != null && nurgling.widgets.timers.TimersPanel.kb_quickadd.key().match(ev)) {
             timersPanel.showQuickAdd();
             return true;
         }
         nurgling.sessions.SessionManager sm = nurgling.sessions.SessionManager.getInstance();
 
-        if (nurgling.sessions.squad.SquadView.kb_mode.key().match(ev.awt)) {
+        if (nurgling.sessions.squad.SquadView.kb_mode.key().match(ev)) {
             sm.squad().setCommander(!sm.squad().commander());
             return true;
         }
 
         // Check session switching keybindings
-        if (nurgling.sessions.SessionTabBar.kb_session_prev.key().match(ev.awt)) {
+        if (nurgling.sessions.SessionTabBar.kb_session_prev.key().match(ev)) {
             sm.switchToPreviousSession();
             return true;
         }
-        if (nurgling.sessions.SessionTabBar.kb_session_next.key().match(ev.awt)) {
+        if (nurgling.sessions.SessionTabBar.kb_session_next.key().match(ev)) {
             sm.switchToNextSession();
             return true;
         }
 
         // Check per-session hotkeys (Alt+1 through Alt+0)
         for (int i = 0; i < nurgling.sessions.SessionTabBar.SESSION_BINDINGS.length; i++) {
-            if (nurgling.sessions.SessionTabBar.SESSION_BINDINGS[i].key().match(ev.awt)) {
+            if (nurgling.sessions.SessionTabBar.SESSION_BINDINGS[i].key().match(ev)) {
                 sm.switchToSessionByIndex(i);
                 return true;
             }
         }
 
-        if (BotsInterruptWidget.kb_interrupt_bots.key().match(ev.awt) && biw != null && biw.hasRunningBots()) {
+        if (BotsInterruptWidget.kb_interrupt_bots.key().match(ev) && biw != null && biw.hasRunningBots()) {
             biw.interruptAll();
             return true;
         }

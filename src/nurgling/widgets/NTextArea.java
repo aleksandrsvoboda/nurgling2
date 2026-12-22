@@ -325,7 +325,7 @@ public class NTextArea extends Widget implements ReadLine.Owner {
 
     public boolean keydown(KeyDownEvent ev) {
         cklayout();
-        if (buf.key(ev.awt)) {
+        if (buf.key(ev)) {
             scrolltocaret();
             return (true);
         }
@@ -383,8 +383,9 @@ public class NTextArea extends Widget implements ReadLine.Owner {
             this.wdg = wdg;
         }
 
-        public boolean key2(char c, KeyEvent ev, int mod) {
-            int code = ev.getKeyCode();
+        public boolean key2(Widget.KeyDownEvent ev) {
+            char c = ev.c;
+            int code = ev.code, mod = ev.mods;
             boolean sel = (mod & S) != 0;
             int m = mod & ~S;
             if (Widget.key_act.match(ev)) {
@@ -413,10 +414,10 @@ public class NTextArea extends Widget implements ReadLine.Owner {
             } else if ((c == 'v') && (m == C)) {
                 /* PCLine's own paste stops at the first character below 32, which drops
                  * everything after the first newline. */
-                cliptext().map(this::mlpaste).report(wdg.ui, "Clipboard error");
+                cliptext().consume(this::mlpaste).report(wdg.ui, "Clipboard error");
                 return (true);
             }
-            return (super.key2(c, ev, mod));
+            return (super.key2(ev));
         }
 
         private void mlpaste(CharSequence text) {

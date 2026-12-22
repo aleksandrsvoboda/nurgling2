@@ -220,10 +220,12 @@ public class GLProgram implements Disposable {
 		}
 		throw(new ShaderException("Failed to compile shader", this, info));
 	    }
+	    setmem(GLEnvironment.MemStats.SHADERS, 0);
 	}
 
 	protected void delete(GL gl) {
 	    gl.glDeleteShader(id);
+	    setmem(null, 0);
 	}
 
 	public int glid() {
@@ -404,6 +406,7 @@ public class GLProgram implements Disposable {
 	    for(UniformID uni : unis)
 		uni.run(gl);
 	    ready = true;
+	    setmem(GLEnvironment.MemStats.PROGRAMS, 0);
 	}
 
 	boolean deleted = false; // GL thread only
@@ -411,6 +414,7 @@ public class GLProgram implements Disposable {
 	protected void delete(GL gl) {
 	    deleted = true;
 	    gl.glDeleteProgram(id);
+	    setmem(null, 0);
 	}
 
 	public void dispose() {

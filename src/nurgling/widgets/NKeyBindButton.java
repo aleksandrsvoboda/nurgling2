@@ -8,7 +8,7 @@ import haven.Coord;
 import haven.GOut;
 import haven.Widget;
 
-import java.awt.event.KeyEvent;
+import haven.iosys.tk.Key;
 
 /**
  * A button that displays a {@link KeyBinding} and rebinds it when clicked.
@@ -43,12 +43,12 @@ public class NKeyBindButton extends KeyMatch.Capture {
         super.draw(g);
     }
 
-    protected KeyMatch mkmatch(KeyEvent ev) {
+    protected KeyMatch mkmatch(KeyDownEvent ev) {
         return (KeyMatch.forevent(ev, ~cmd.modign));
     }
 
-    protected boolean handle(KeyEvent ev) {
-        if (ev.getKeyCode() == KeyEvent.VK_BACK_SPACE) {
+    protected boolean handle(KeyDownEvent ev) {
+        if (ev.tkev().sym() == Key.Std.BACKSPACE) {
             cmd.set(null);
             super.set(cmd.key());
             return (true);

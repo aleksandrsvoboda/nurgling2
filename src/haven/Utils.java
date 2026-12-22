@@ -137,6 +137,34 @@ public class Utils {
 	return(val);
     }
 
+    public static UUID byteuuid(byte[] data) {
+	long msb = 0, lsb = 0;
+	for(int i = 0; i < 8; i++)
+	    msb |= (data[i] & 0xffl) << (8 * (7 - i));
+	for(int i = 0; i < 8; i++)
+	    lsb |= (data[i + 8] & 0xffl) << (8 * (7 - i));
+	return(new UUID(msb, lsb));
+    }
+
+    public static byte[] uuidbytes(UUID uuid) {
+	byte[] ret = new byte[16];
+	for(int i = 0; i < 8; i++)
+	    ret[i] = (byte)(uuid.getMostSignificantBits() >>> (8 * (7 - i)));
+	for(int i = 0; i < 8; i++)
+	    ret[i + 8] = (byte)(uuid.getLeastSignificantBits() >>> (8 * (7 - i)));
+	return(ret);
+    }
+
+    public static UUID uuid5(UUID ns, byte[] data) {
+	byte[] dig = Digest.hash(Digest.SHA1, uuidbytes(ns), data);
+	dig[6] = (byte)((dig[6] & 0x0f) | 0x50);
+	dig[8] = (byte)((dig[8] & 0x3f) | 0x80);
+	return(byteuuid(dig));
+    }
+    public static UUID uuid5(UUID ns, String data) {
+	return(uuid5(ns, data.getBytes(utf8)));
+    }
+
     public static SocketChannel connect(String host, int port) throws IOException {
 	double DELAY = 0.25, TIMEOUT = 5;
 	InetAddress[] haddrs = InetAddress.getAllByName(host);
@@ -967,6 +995,43 @@ public class Utils {
     public static final Base64 b64np = new Base64(b64.set, '\0');
     public static final Base64 ub64 = new Base64("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", '\0');
 
+    public static String strsafe(CharSequence text, boolean space) {
+	StringBuilder buf = new StringBuilder();
+	for(int i = 0; i < text.length(); i++) {
+	    char c = text.charAt(i);
+	    switch(c) {
+	    case ' ':
+		if(space)
+		    buf.append(' ');
+		else
+		    buf.append("\\u0020");
+		break;
+	    case '\n': buf.append("\\n"); break;
+	    case '\r': buf.append("\\r"); break;
+	    case '\"': buf.append("\\\""); break;
+	    case '\'': buf.append("\\\'"); break;
+	    default:
+		switch(Character.getType(c)) {
+		case Character.LOWERCASE_LETTER:     case Character.OTHER_LETTER:    case Character.TITLECASE_LETTER: case Character.UPPERCASE_LETTER:
+		case Character.DECIMAL_DIGIT_NUMBER: case Character.LETTER_NUMBER:   case Character.OTHER_NUMBER:
+		case Character.OTHER_SYMBOL:         case Character.MODIFIER_SYMBOL: case Character.MATH_SYMBOL:      case Character.CURRENCY_SYMBOL:
+		case Character.CONNECTOR_PUNCTUATION:   case Character.DASH_PUNCTUATION:          case Character.END_PUNCTUATION:
+		case Character.FINAL_QUOTE_PUNCTUATION: case Character.INITIAL_QUOTE_PUNCTUATION: case Character.OTHER_PUNCTUATION: case Character.START_PUNCTUATION:
+		    buf.append(c);
+		    break;
+		default:
+		    buf.append(String.format("\\u%04x", (int)c));
+		    break;
+		}
+	    }
+	}
+	return(buf.toString());
+    }
+
+    public static String strsafe(CharSequence text) {
+	return(strsafe(text, true));
+    }
+
     public static String[] splitwords(String text) {
 	ArrayList<String> words = new ArrayList<String>();
 	StringBuilder buf = new StringBuilder();
@@ -1410,6 +1475,19 @@ public class Utils {
 	g.dispose();
 	return(ol);
     }
+
+    public static int  ifloor(float  x) {return((int)Math.floor(x));}
+    public static int  iceil (float  x) {return((int)Math.ceil(x));}
+    public static int  iround(float  x) {return((int)Math.round(x));}
+    public static int  ifloor(double x) {return((int)Math.floor(x));}
+    public static int  iceil (double x) {return((int)Math.ceil(x));}
+    public static int  iround(double x) {return((int)Math.round(x));}
+    public static long lfloor(float  x) {return((long)Math.floor(x));}
+    public static long lceil (float  x) {return((long)Math.ceil(x));}
+    public static long lround(float  x) {return((long)Math.round(x));}
+    public static long lfloor(double x) {return((long)Math.floor(x));}
+    public static long lceil (double x) {return((long)Math.ceil(x));}
+    public static long lround(double x) {return((long)Math.round(x));}
 
     public static int floordiv(int a, int b) {
 	if(a < 0)
@@ -2759,4 +2837,34 @@ public class Utils {
 	    }
 	}
     };
+
+    /* nurgling: synchronized, since UI loops add the renderer's parts while
+     * session threads (several at once, with multi-session) read it; hold
+     * its lock to iterate. */
+    public static final Map<String, Object> useragent = Collections.synchronizedMap(new HashMap<>());
+    static {
+	useragent.put("java.version", getprop("java.version", null));
+	useragent.put("java.vendor", getprop("java.vendor", null));
+	useragent.put("java.vm", getprop("java.vm.name", null));
+	useragent.put("os.name", getprop("os.name", null));
+	useragent.put("os.arch", getprop("os.arch", null));
+	useragent.put("os.version", getprop("os.version", null));
+	useragent.put("mem.heap", String.valueOf(Runtime.getRuntime().maxMemory()));
+	useragent.put("cpu.num", String.valueOf(Runtime.getRuntime().availableProcessors()));
+	try {
+	    InputStream in = Utils.class.getResourceAsStream("/buildinfo");
+	    if(in != null) {
+		try {
+		    Properties info = new Properties();
+		    info.load(in);
+		    for(Map.Entry<Object, Object> e : info.entrySet())
+			useragent.put("jar." + e.getKey(), e.getValue());
+		} finally {
+		    in.close();
+		}
+	    }
+	} catch(IOException e) {
+	    throw(new Error(e));
+	}
+    }
 }

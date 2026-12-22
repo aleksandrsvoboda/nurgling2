@@ -115,37 +115,16 @@ public class LWJGLToolkit extends AWTToolkit {
 	    setSwapInterval(cursi = 1);
 	}
 
-	private void process() {
-	    PanelEnvironment env = this.env;
-	    Area shape = Area.sized(Coord.of(getWidth(), getHeight()));
-	    if(!env.shape().equals(shape)) {
-		env.reshape(shape);
-	    }
-	    synchronized(this) {
-		pstate = 2;
-	    }
-	    runInContext(() -> {
-		env.process(LWJGLWrap.instance);
-	    });
-	    synchronized(this) {
-		if((pstate & 1) != 0)
-		    EventQueue.invokeLater(this::process);
-		pstate &= ~2;
-	    }
-	}
-
 	public class PanelEnvironment extends LWJGLEnvironment {
-	    public PanelEnvironment(Area shape) {
-		super(shape);
+	    public PanelEnvironment() {
 	    }
 
 	    public void submit(Render cmd) {
-		super.submit(cmd);
-		synchronized(LWJGLPanel.this) {
-		    if(pstate == 0)
-			EventQueue.invokeLater(LWJGLPanel.this::process);
-		    pstate |= 1;
-		}
+		Submission task = submission(cmd);
+		/* nurgling: null for an empty render. */
+		if(task == null)
+		    return;
+		EventQueue.invokeLater(() -> runInContext(() -> task.accept(LWJGLWrap.instance)));
 	    }
 
 	    public LWJGLPanel panel() {
@@ -159,8 +138,7 @@ public class LWJGLToolkit extends AWTToolkit {
 		    synchronized(this) {
 			if(env == null) {
 			    org.lwjgl.opengl.GL.createCapabilities();
-			    Area shape = Area.sized(Coord.of(getWidth(), getHeight()));
-			    this.env = new PanelEnvironment(shape);
+			    this.env = new PanelEnvironment();
 			    initgl();
 			}
 		    }
