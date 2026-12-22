@@ -79,22 +79,25 @@ public final class MidiSongReader {
                     program[ch] = sm.getData1();
                 } else if (cmd == ShortMessage.NOTE_ON && sm.getData2() > 0) {
                     firstProgram.putIfAbsent(ch, program[ch]);
-                    open.computeIfAbsent(ch * 128 + sm.getData1(), k -> new ArrayDeque<>()).addLast(tick);
+                    open.computeIfAbsent(ch * 128 + sm.getData1(), k -> new ArrayDeque<>()).addLast((tick << 7) | sm.getData2());
                 } else if (cmd == ShortMessage.NOTE_OFF || cmd == ShortMessage.NOTE_ON) {
                     ArrayDeque<Long> q = open.get(ch * 128 + sm.getData1());
                     if (q != null && !q.isEmpty()) {
-                        long on = q.pollFirst();
+                        long packed = q.pollFirst();
+                        long on = packed >>> 7;
                         byChannel.computeIfAbsent(ch, k -> new ArrayList<>())
-                                .add(new Song.Note(sm.getData1(), clock.seconds(on), clock.seconds(tick)));
+                                .add(new Song.Note(sm.getData1(), clock.seconds(on), clock.seconds(tick), (int) (packed & 127)));
                     }
                 }
             }
-            /* A note never released lasts to the end of its track. */
+            /* A note never released lasts to the end of its track. Open notes are kept as (tick << 7) | velocity. */
             for (Map.Entry<Integer, ArrayDeque<Long>> e : open.entrySet()) {
                 int ch = e.getKey() / 128, pitch = e.getKey() % 128;
-                for (long on : e.getValue())
+                for (long packed : e.getValue()) {
+                    long on = packed >>> 7;
                     byChannel.computeIfAbsent(ch, k -> new ArrayList<>())
-                            .add(new Song.Note(pitch, clock.seconds(on), clock.seconds(Math.max(on + 1, lastTick))));
+                            .add(new Song.Note(pitch, clock.seconds(on), clock.seconds(Math.max(on + 1, lastTick)), (int) (packed & 127)));
+                }
             }
             for (Map.Entry<Integer, List<Song.Note>> e : byChannel.entrySet()) {
                 int ch = e.getKey();

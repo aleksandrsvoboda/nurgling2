@@ -351,6 +351,7 @@ public class BotRegistry {
         bots.add(new BotDescriptor("bard", BotDescriptor.BotType.TOOLS, "bot.bard.title", "bot.bard.desc", false, true, nurgling.actions.bots.Bard.class, "bard", false));
         bots.add(new BotDescriptor("band", BotDescriptor.BotType.TOOLS, "bot.band.title", "bot.band.desc", false, true, nurgling.actions.bots.Band.class, "band", false));
         bots.add(new BotDescriptor("ear", BotDescriptor.BotType.TOOLS, "bot.ear.title", "bot.ear.desc", false, true, nurgling.actions.bots.Ear.class, "ear", false));
+        bots.add(new BotDescriptor("acid_sequencer", BotDescriptor.BotType.TOOLS, "bot.acid_sequencer.title", "bot.acid_sequencer.desc", false, true, nurgling.actions.bots.AcidSequencer.class, "acidseq", false));
         bots.add(new BotDescriptor("play_song", BotDescriptor.BotType.TOOLS, "bot.play_song.title", "bot.play_song.desc", true, false, nurgling.actions.bots.PlaySongStep.class, "bard", false,
                 Map.of("song", "", "instrument", "Any", "tempo", 100, "times", 1)).stepSettings(nurgling.widgets.bots.PlaySongStepSettings::new));
 
@@ -396,7 +397,7 @@ public class BotRegistry {
             largeFields.add("lf_" + id);
         group("large_fields", largeFields.toArray(new String[0]));
         group("tools", "chunknav_navigator", "test2", "collect_silkworm_eggs_by_quality");
-        group("music", "bard", "band", "ear");
+        group("music", "bard", "band", "ear", "acid_sequencer");
         group("developer", "test1", "test4", "test5", "test7", "test8", "test9", "test12", "lanternstand_probe", "cheeserack_probe", "navstresstest");
     }
 

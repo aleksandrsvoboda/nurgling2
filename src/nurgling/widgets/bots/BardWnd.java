@@ -150,6 +150,8 @@ public class BardWnd extends Window implements Checkable {
         ((CheckBox) prev).a = set.loop;
         prev = add(new CheckBox(L10n.get("bard.play_all")).changed(a -> set.playAll = a), prev.pos("bl").add(UI.scale(0, 6)));
         ((CheckBox) prev).a = set.playAll;
+        prev = add(new CheckBox(L10n.get("acid.play_as_acid")).changed(a -> nurgling.NConfig.set(nurgling.NConfig.Key.acidInstruments, a)), prev.pos("bl").add(UI.scale(0, 6)));
+        ((CheckBox) prev).a = Boolean.TRUE.equals(nurgling.NConfig.get(nurgling.NConfig.Key.acidInstruments));
         add(new Label(L10n.get("bard.hint"), colW), prev.pos("bl").add(UI.scale(0, 10)));
 
         roll = add(new Roll(Coord.of(colX + colW, UI.scale(36 * 3 + 2))), songList.pos("bl").add(UI.scale(0, 10)));

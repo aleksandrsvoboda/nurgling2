@@ -46,11 +46,18 @@ public final class Song {
     public static final class Note {
         public final int pitch;
         public final double on, off;
+        /** MIDI velocity, 1-127; 100 and up counts as an accent, as on a 303's MIDI input. */
+        public final int velocity;
 
         public Note(int pitch, double on, double off) {
+            this(pitch, on, off, 90);
+        }
+
+        public Note(int pitch, double on, double off, int velocity) {
             this.pitch = pitch;
             this.on = on;
             this.off = off;
+            this.velocity = velocity;
         }
     }
 }

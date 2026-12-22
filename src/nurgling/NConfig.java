@@ -347,7 +347,11 @@ public class NConfig
         bardTranspose,
         bardTempo,
         bardLoop,
-        bardPlayAll
+        bardPlayAll,
+        // Acid: this client's instrument plays as a 303 for Nurgling listeners; sequencer patterns (JSON) and tempo
+        acidInstruments,
+        acidPatterns,
+        acidBpm
     }
 
     public enum BBDisplayMode
@@ -423,6 +427,9 @@ public class NConfig
         conf.put(Key.bardTempo, 100);
         conf.put(Key.bardLoop, false);
         conf.put(Key.bardPlayAll, false);
+        conf.put(Key.acidInstruments, false);
+        conf.put(Key.acidPatterns, "");
+        conf.put(Key.acidBpm, 125);
         conf.put(Key.showGrid, false);
         conf.put(Key.showView, false);
         conf.put(Key.showTreeIcons, true);
