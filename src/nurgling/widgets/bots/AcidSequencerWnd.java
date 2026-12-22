@@ -232,6 +232,8 @@ public class AcidSequencerWnd extends Window {
         }
 
         private void label(GOut g, Tex t, int y, int h) {
+            /* The last cell's colour would tint the label. */
+            g.chcolor();
             g.image(t, Coord.of(labelW - t.sz().x - UI.scale(6), y + (h - t.sz().y) / 2));
         }
 
