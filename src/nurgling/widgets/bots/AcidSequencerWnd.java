@@ -68,7 +68,7 @@ public class AcidSequencerWnd extends Window {
     private volatile int barSlot = -1;
     private Thread player = null;
 
-    private final Label status;
+    private final StatusText status;
     private final Button playBtn, waveBtn;
     private final TextEntry lengthEntry, nameEntry, repeatEntry;
     private final List<Button> slotButtons = new ArrayList<>();
@@ -172,8 +172,7 @@ public class AcidSequencerWnd extends Window {
         acid.a = Boolean.TRUE.equals(NConfig.get(NConfig.Key.acidInstruments));
         acid.changed(a -> NConfig.set(NConfig.Key.acidInstruments, a));
         playBtn = add(new Button(UI.scale(110), L10n.get("bard.play"), this::togglePlay), acid.pos("bl").add(UI.scale(0, 10)));
-        status = add(new Label(L10n.get("acidseq.hint"), grid.sz.x), playBtn.pos("bl").add(UI.scale(0, 8)));
-        status.setcolor(NStyle.border);
+        status = add(new StatusText(grid.sz.x, L10n.get("acidseq.hint")), playBtn.pos("bl").add(UI.scale(0, 8)));
         pack();
     }
 
@@ -349,6 +348,35 @@ public class AcidSequencerWnd extends Window {
             return;
         }
         super.wdgmsg(msg, args);
+    }
+
+    /**
+     * Orange text wrapped to a fixed width, also after {@link #settext}. (A haven Label re-renders on one line when its
+     * colour or text changes, which widened the window to the hint's full length.)
+     */
+    private static class StatusText extends Widget {
+        private final int w;
+        private Text text;
+
+        StatusText(int w, String s) {
+            super(Coord.z);
+            this.w = w;
+            settext(s);
+        }
+
+        void settext(String s) {
+            if (text != null && s.equals(text.text))
+                return;
+            if (text != null)
+                text.dispose();
+            text = Text.std.renderwrap(s, NStyle.border, w);
+            resize(Coord.of(w, text.sz().y));
+        }
+
+        @Override
+        public void draw(GOut g) {
+            g.image(text.tex(), Coord.z);
+        }
     }
 
     /**
