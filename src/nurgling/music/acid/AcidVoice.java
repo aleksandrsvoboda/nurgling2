@@ -133,7 +133,7 @@ public final class AcidVoice extends Sprite implements Audio.CS {
             k.apply(synth);
             applied = k;
         }
-        double rnow = System.currentTimeMillis() / 1000.0 - start;
+        double rnow = AcidClock.blockStart(ns) - start;
         int nch = buf.length;
         int pos = 0;
         while (pos < ns) {
