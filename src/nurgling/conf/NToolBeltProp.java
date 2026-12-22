@@ -73,7 +73,7 @@ public class NToolBeltProp implements JConf
             if(hotKey.key!=null)
             {
                 jkb.put("mod", hotKey.key.modmatch);
-                jkb.put("code", hotKey.key.code);
+                jkb.put("code", hotKey.key.keycode());
             }
             jkba.put(jkb);
         }

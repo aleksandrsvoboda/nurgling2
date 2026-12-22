@@ -96,7 +96,7 @@ public final class BackgroundLogin {
 
         NRemoteUI.ensureLoopHooks(loop);
         NRemoteUI rui = new NRemoteUI(sess, true);
-        NUI ui = new NUI(loop.wnd, loop.audioroot(), new Coord(loop.wnd.size()), rui);
+        NUI ui = new NUI(loop.wnd, loop.audioroot(), loop.wnd.size().max(1, 1), rui);
         /* What a session switched away from still has: its loop and the window's renderer. Views
          * only bind to the renderer when first drawn. */
         ui.loop = loop;

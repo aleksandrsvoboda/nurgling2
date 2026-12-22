@@ -455,24 +455,21 @@ public class NEWTContext implements Providers.Factory<Toolkit> {
 
 	    private void process(GL gl) {
 		GLContext ctx = gl.getContext();
-		GLEnvironment env;
-		Area shape = Area.sized(size);
+		JOGLEnvironment env;
 		synchronized(this) {
 		    if((this.env == null) || (this.env.ctx != ctx)) {
 			if(this.env != null)
 			    this.env.dispose();
-			this.env = new JOGLEnvironment(gl, ctx, shape) {
-				public void submit(Render cmd) {
-				    super.submit(cmd);
-				    bk.invoke(false, NEWTWindow.this::process);
-				}
-			    };
+			this.env = new JOGLEnvironment(gl, ctx) {
+			    public void submit(Render cmd) {
+				super.submit(cmd);
+				bk.invoke(false, NEWTWindow.this::process);
+			    }
+			};
 			notifyAll();
 			initgl(gl);
 		    }
 		    env = this.env;
-		    if(!env.shape().equals(shape))
-			env.reshape(shape);
 		}
 		GL3 gl3 = gl.getGL3();
 		if(false) {

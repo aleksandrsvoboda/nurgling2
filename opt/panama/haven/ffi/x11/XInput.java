@@ -214,7 +214,24 @@ public abstract class XInput {
 	public abstract int effective();
     }
 
-    public abstract static class XIDeviceEvent extends StructInstance {
+    public static interface XIGenericEvent {
+	public int evtype();
+	public int deviceid();
+	public int sourceid();
+	public int detail();
+	public XID root();
+	public XID event();
+	public XID child();
+	public double root_x();
+	public double root_y();
+	public double event_x();
+	public double event_y();
+	public Collection<? extends Integer> buttons();
+	public XIModifierState mods();
+	public XIModifierState group();
+    }
+
+    public abstract static class XIDeviceEvent extends StructInstance implements XIGenericEvent {
 	protected XIDeviceEvent(MemorySegment mem) {
 	    super(mem);
 	}
@@ -239,7 +256,7 @@ public abstract class XInput {
 	public abstract XIModifierState group();
     }
 
-    public abstract static class XIFocusEvent extends StructInstance {
+    public abstract static class XIFocusEvent extends StructInstance implements XIGenericEvent {
 	protected XIFocusEvent(MemorySegment mem) {
 	    super(mem);
 	}
@@ -261,6 +278,8 @@ public abstract class XInput {
 	public abstract boolean focus();
 	public abstract boolean same_screen();
 	public abstract Collection<? extends Integer> buttons();
+	public abstract XIModifierState mods();
+	public abstract XIModifierState group();
     }
 
     public abstract int XIQueryVersion(Display dpy, int[] version);
@@ -275,7 +294,7 @@ public abstract class XInput {
 	private static final MemoryLayout C_XID = XLib.libX11_so_6.C_XID;
 	private static final MemoryLayout C_Atom = XLib.libX11_so_6.C_Atom;
 	private static final MemoryLayout C_Time = XLib.libX11_so_6.C_Time;
-	private final SymbolLookup xi = SymbolLookup.libraryLookup("libXi.so.6", Arena.global());
+	private final SymbolLookup xi = loadlib("libXi.so.6", Arena.global());
 
 	private final MethodHandle XIQueryVersion = ld.downcallHandle(xi.find("XIQueryVersion").get(), FunctionDescriptor.of(C_Status, ADDRESS, ADDRESS, ADDRESS));
 	public int XIQueryVersion(Display dpy, int[] version) {
@@ -288,7 +307,7 @@ public abstract class XInput {
 		try {
 		    ret = (int)XIQueryVersion.invoke(dpy.mem(), major, minor);
 		} catch(Throwable e) {
-		    throw(new RuntimeException(e));
+		    throw(new InvocationException(e));
 		} finally {
 		    checkerror();
 		}
@@ -502,7 +521,7 @@ public abstract class XInput {
 	    try {
 		XIFreeDeviceInfo.invoke(info);
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    } finally {
 		checkerror();
 	    }
@@ -516,7 +535,7 @@ public abstract class XInput {
 		try {
 		    mem = (MemorySegment)XIQueryDevice.invoke(dpy.mem(), deviceid, ndev);
 		} catch(Throwable e) {
-		    throw(new RuntimeException(e));
+		    throw(new InvocationException(e));
 		} finally {
 		    checkerror();
 		}
@@ -584,7 +603,7 @@ public abstract class XInput {
 		    else
 			return((int)XISelectEvents.invoke(dpy.mem(), (int)win.bits, evmem, n));
 		} catch(Throwable e) {
-		    throw(new RuntimeException(e));
+		    throw(new InvocationException(e));
 		} finally {
 		    checkerror();
 		}
@@ -778,6 +797,10 @@ public abstract class XInput {
 	    public Collection<? extends Integer> buttons() {
 		return(new XIButtonState(mem.asSlice(buttons, 0)).buttons());
 	    }
+	    private static final long mods = _XIFocusEvent.byteOffset(PathElement.groupElement("mods"));
+	    public XIModifierState mods() {return(new XIModifierState(mem.asSlice(mods, 0)));}
+	    private static final long group = _XIFocusEvent.byteOffset(PathElement.groupElement("group"));
+	    public XIModifierState group() {return(new XIModifierState(mem.asSlice(group, 0)));}
 	}
 
 	public XIFocusEvent XIFocusEvent(XGenericEvent xev) {
@@ -789,9 +812,8 @@ public abstract class XInput {
     public static XInput get() {
 	if(instance == null) {
 	    synchronized(XInput.class) {
-		if(instance == null) {
-		    instance = new libXi_so_6();
-		}
+		if(instance == null)
+		    instance = tryload("libXi", libXi_so_6::new);
 	    }
 	}
 	return(instance);

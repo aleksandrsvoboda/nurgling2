@@ -456,7 +456,7 @@ public class SquadView {
     /* ---- Keys ---- */
 
     /** Squad keys for the active UI, checked after focused widgets had their chance and before global keys. */
-    public static boolean key(NUI ui, KeyEvent ev) {
+    public static boolean key(NUI ui, Widget.KeyDownEvent ev) {
         if (ui.gui == null || !(ui.gui.map instanceof NMapView) || SessionManager.getInstance().getActiveUI() != ui)
             return false;
         Squad sq = squad();
@@ -465,10 +465,10 @@ public class SquadView {
         return ((NMapView) ui.gui.map).squadView.commanderKey(ev);
     }
 
-    private boolean commanderKey(KeyEvent ev) {
+    private boolean commanderKey(Widget.KeyDownEvent ev) {
         Squad sq = squad();
         nurgling.sessions.commander.Commander cm = SessionManager.getInstance().commander();
-        if (ev.getKeyCode() == KeyEvent.VK_ESCAPE) {
+        if (ev.code == KeyEvent.VK_ESCAPE) {
             if (map.cancelPlacing())
                 return true;
             if (cm.buildArmed()) {
@@ -513,11 +513,11 @@ public class SquadView {
             sq.selectAll();
             return true;
         }
-        int code = ev.getKeyCode();
-        if (code >= KeyEvent.VK_1 && code <= KeyEvent.VK_9 && !ev.isAltDown() && !ev.isShiftDown()) {
+        int code = ev.code;
+        if (code >= KeyEvent.VK_1 && code <= KeyEvent.VK_9 && (ev.mods & (KeyMatch.M | KeyMatch.S)) == 0) {
             int n = code - KeyEvent.VK_0;
             NGameUI gui = gui();
-            if (ev.isControlDown()) {
+            if ((ev.mods & KeyMatch.C) != 0) {
                 sq.assignGroup(n);
                 if (gui != null)
                     gui.msg(L10n.get("squad.msg.group_set", n, sq.members().size()));
@@ -533,7 +533,7 @@ public class SquadView {
             return true;
         }
         for (SquadKeyHandler h : sq.keyHandlers())
-            if (h.key(ev))
+            if (h.key(ev.awt))
                 return true;
         return false;
     }

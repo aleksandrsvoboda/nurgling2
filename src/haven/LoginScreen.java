@@ -42,6 +42,7 @@ public class LoginScreen extends Widget {
     public final String confname;
     private Text error, progress;
     protected Button optbtn;
+    private Widget cancel;
     private OptWnd opts;
     private boolean isLoading = false;
 
@@ -73,6 +74,11 @@ public class LoginScreen extends Widget {
 	login = mkcredbox();
 	adda(login, bgc.adds(0, 10), 0.5, 0.0).hide();
 	mksteambtn();
+	cancel = adda(new Button(UI.scale(100), L10n.get("login.cancel"))
+		      .action(() -> wdgmsg("cancel"))
+		      .setgkey(key_esc),
+		      sz.div(2).add(0, UI.scale(30)), 0.5, 0.0);
+	cancel.hide();
     }
 
     /* Called from the constructor, like mkcredbox(): NLoginScreen has Steam login in its own form. */
@@ -263,7 +269,6 @@ public class LoginScreen extends Widget {
 
     private static boolean steam_autologin = false; // Disabled auto-login
     public class Steambox extends Widget {
-
 	private Steambox() {
 	    super(UI.scale(200, 150));
 	    Widget prev = adda(new Label(L10n.get("login.steam_logging"), textf), sz.x / 2, 0, 0.5, 0);
@@ -399,10 +404,14 @@ public class LoginScreen extends Widget {
     }
 
     protected void progress(String p) {
-	if(progress != null)
+	if(progress != null) {
 	    progress = null;
-	if(p != null)
+	    cancel.hide();
+	}
+	if(p != null) {
 	    progress = textf.render(p, java.awt.Color.WHITE);
+	    cancel.show();
+	}
 	isLoading = (p != null);
     }
 

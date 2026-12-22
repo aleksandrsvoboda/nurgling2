@@ -32,7 +32,6 @@ import haven.iosys.audio.*;
 import haven.iosys.tk.*;
 import java.awt.image.BufferedImage;
 import haven.GSettings.SyncMode;
-import haven.render.gl.GLEnvironment;
 import haven.render.gl.GLRender;
 
 public abstract class UILoop implements Console.Directory {
@@ -69,15 +68,14 @@ public abstract class UILoop implements Console.Directory {
 	this.env = env;
 	if(ui != null)
 	    ui.env = env;
-	haven.error.ErrorHandler errh = haven.error.ErrorHandler.find();
-	if(errh != null) {
-	    Environment.Caps caps = env.caps();
-	    errh.lsetprop("tk.desc", wnd.toolkit().description());
-	    errh.lsetprop("gl.vendor", caps.vendor());
-	    errh.lsetprop("gl.version", caps.driver());
-	    errh.lsetprop("gl.renderer", caps.device());
-	    errh.lsetprop("render.caps", caps);
-	}
+
+	Environment.Caps caps = env.caps();
+	Utils.useragent.put("tk.desc", wnd.toolkit().description());
+	Utils.useragent.put("tk.name", wnd.toolkit().getClass().getSimpleName());
+	Utils.useragent.put("render.vendor", caps.vendor());
+	Utils.useragent.put("render.driver", caps.driver());
+	Utils.useragent.put("render.device", caps.device());
+	Utils.useragent.put("render.caps", caps);
     }
 
     /* nurgling: overridable factory so subclasses (client/headless) can build NUI
@@ -117,7 +115,7 @@ public abstract class UILoop implements Console.Directory {
 	} else {
 	    constructing.set(this);
 	    try {
-		newui = mkui(wnd, audio, new Coord(wnd.size()), fun);
+		newui = mkui(wnd, audio, wnd.size().max(1, 1), fun);
 	    } finally {
 		constructing.remove();
 	    }
@@ -296,12 +294,7 @@ public abstract class UILoop implements Console.Directory {
 	prevfree = free;
 	buf.add(String.format("Mem: %,011d/%,011d/%,011d/%,011d (%,d)", free, total - free, total, rt.maxMemory(), framealloc));
 	buf.add(String.format("State slots: %d", State.Slot.numslots()));
-	Environment env = ui.getenv();
-	if(env instanceof GLEnvironment) {
-	    GLEnvironment gl = (GLEnvironment)env;
-	    buf.add(String.format("GL progs: %d", gl.numprogs()));
-	    buf.add(String.format("V-Mem: %s", gl.memstats()));
-	}
+	ui.getenv().stats(buf);
 	@SuppressWarnings("deprecation") MapView map = ui.root.findchild(MapView.class);
 	if((map != null) && (map.back != null)) {
 	    buf.add(String.format("Camera: %s", map.camstats()));
@@ -563,7 +556,7 @@ public abstract class UILoop implements Console.Directory {
 	protected void tick() {
 	    movementPhase("ui-lock");
 	    synchronized(ui) {
-		CPUProfile.phase(prof, "dwait");
+		CPUProfile.phase(prof, "dsp");
 		if(rprofc != null) rprofc.new Part("tick", out);
 		if(gprof  != null) gprof.part(out, "tick");
 		movementPhase("input-dispatch");
@@ -594,9 +587,11 @@ public abstract class UILoop implements Console.Directory {
 			    ui.mousehover(ui.mc);
 		}
 
-		Coord sz = loop.wnd.size();
-		if(!ui.root.sz.equals(sz))
-		    ui.root.resize(sz);
+		if(loop.wnd.state() != Windeye.State.MINIMIZED) {
+		    Coord sz = loop.wnd.size();
+		    if(!ui.root.sz.equals(sz))
+			ui.root.resize(sz);
+		}
 		uiMs = (Utils.rtime() - start) * 1000;
 	    }
 	}

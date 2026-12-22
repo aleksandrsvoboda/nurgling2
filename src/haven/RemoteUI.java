@@ -60,26 +60,13 @@ public class RemoteUI implements UI.Receiver, UI.Runner {
     }
 
     protected void sendua(UI ui) {
-	try {
-	    sendua("conf.id", Config.confid);
-	    sendua("java.vm", Utils.getprop("java.vm.name", ""));
-	    sendua("java.version", Utils.getprop("java.version", ""));
-	    sendua("os.name", Utils.getprop("os.name", ""));
-	    sendua("os.arch", Utils.getprop("os.arch", ""));
-	    sendua("os.version", Utils.getprop("os.version", ""));
-	    sendua("mem.heap", String.valueOf(Runtime.getRuntime().maxMemory()));
-	    sendua("cpu.num", String.valueOf(Runtime.getRuntime().availableProcessors()));
-	    sendua("ui.scale", String.format("%.2f", UI.scale(1.0)));
-	    haven.render.Environment env = ui.getenv();
-	    if(env != null) {
-		sendua("tk.name", ui.wnd.toolkit().getClass().getSimpleName());
-		sendua("tk.desc", ui.wnd.toolkit().description());
-		sendua("render.vendor", env.caps().vendor());
-		sendua("render.device", env.caps().device());
-		sendua("render.driver", env.caps().driver());
-	    }
-	} catch(Exception e) {
-	    new Warning(e).issue();
+	Map<String, Object> parts;
+	synchronized(Utils.useragent) {
+	    parts = new HashMap<>(Utils.useragent);
+	}
+	for(Map.Entry<String, Object> part : parts.entrySet()) {
+	    if(part.getValue() instanceof String)
+		sendua(part.getKey(), (String)part.getValue());
 	}
     }
 

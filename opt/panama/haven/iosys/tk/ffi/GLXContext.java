@@ -191,6 +191,7 @@ public class GLXContext implements Providers.Factory<Toolkit> {
 	public final Atomic XdndActionLink = new Atomic("XdndActionLink");
 	public final String srvvendor, wmname;
 	public final int srvrelease;
+	private GLXEnvironment glenv;
 	private boolean closed = false;
 
 	public class Atomic {
@@ -579,7 +580,8 @@ public class GLXContext implements Providers.Factory<Toolkit> {
 		wnd = windows.get(id);
 	    }
 	    if(wnd == null) {
-		Warning.warn(String.format("XInput event received for non-registered window %s: %d", id, ev.evtype()));
+		if(DEBUG)
+		    Debug.dump(String.format("XInput event received for non-registered window %s: %d", id, ev.evtype()));
 		return;
 	    }
 	    wnd.event(ev);
@@ -593,7 +595,8 @@ public class GLXContext implements Providers.Factory<Toolkit> {
 		wnd = windows.get(id);
 	    }
 	    if(wnd == null) {
-		Warning.warn(String.format("XInput event received for non-registered window %s: %d", id, ev.evtype()));
+		if(DEBUG)
+		    Debug.dump(String.format("XInput event received for non-registered window %s: %d", id, ev.evtype()));
 		return;
 	    }
 	    wnd.event(ev);
@@ -783,6 +786,50 @@ public class GLXContext implements Providers.Factory<Toolkit> {
 	    }
 	}
 
+	public class GLXEnvironment extends FFIEnvironment {
+	    private XID current = null;
+
+	    public class ProxyEnv extends GLProxy {
+		public final XID drawable;
+
+		public ProxyEnv(XID drawable) {
+		    super(GLXEnvironment.this);
+		    this.drawable = drawable;
+		}
+	    }
+
+	    public GLXEnvironment() {
+		super(gl);
+	    }
+
+	    public GLRender render() {
+		throw(new RuntimeException("raw render-buffers not available in shared environments"));
+	    }
+
+	    protected void process(GL gl, GLRender ctx, Consumer<GL> cmd) {
+		XID d = ((ProxyEnv)ctx.env()).drawable;
+		if(!Utils.eq(d, current)) {
+		    glx.glXMakeCurrent(dpy, d, GLXToolkit.this.ctx);
+		    current = d;
+		}
+		cmd.accept(gl);
+	    }
+
+	    public void submit(Render cmd) {
+		Submission task = submission(cmd);
+		synchronized(GLXToolkit.this) {
+		    if(glenv == this)
+			xrun(() -> task.accept(gl));
+		    else
+			task.abort();
+		}
+	    }
+	}
+
+	 public boolean sharedenvs() {
+	     return(true);
+	 }
+
 	public class GLXWindow implements Windeye, EventWindow {
 	    public final XID id;
 	    public final XIC ic;
@@ -790,47 +837,12 @@ public class GLXContext implements Providers.Factory<Toolkit> {
 	    private final Collection<EventListener> callbacks = new java.util.concurrent.CopyOnWriteArrayList<>();
 	    private boolean showing = false;
 	    private boolean mapped, focused;
-	    private GLXEnvironment renv;
+	    private Environment wenv;
 	    private Coord size = Coord.z;
 	    private int visibility = 0;
 	    private int cursi = -1;
 	    private DropHandler drop = null;
 	    private Xdnd dropping = null;
-
-	    public class GLXEnvironment extends FFIEnvironment {
-		private int qstate;
-
-		private GLXEnvironment() {
-		    super(gl, Area.sized(size));
-		}
-
-		private void process() {
-		    synchronized(this) {
-			qstate = 2;
-		    }
-		    process(gl);
-		    synchronized(this) {
-			if((qstate & 1) != 0)
-			    glrun(id, (Runnable)this::process);
-			qstate &= ~2;
-		    }
-		}
-
-		public void submit(Render cmd) {
-		    super.submit(cmd);
-		    synchronized(this) {
-			if(renv == this) {
-			    if(qstate == 0)
-				glrun(id, (Runnable)this::process);
-			    qstate |= 1;
-			}
-		    }
-		}
-
-		public GLXWindow wnd() {
-		    return(GLXWindow.this);
-		}
-	    }
 
 	    public GLXWindow() {
 		boolean done = false;
@@ -1082,14 +1094,20 @@ public class GLXContext implements Providers.Factory<Toolkit> {
 	    }
 
 	    public Environment env() {
-		if(renv == null) {
+		if(glenv == null) {
+		    synchronized(GLXToolkit.this) {
+			if(glenv == null)
+			    glenv = glrun(id, GLXEnvironment::new);
+		    }
+		}
+		if(wenv == null) {
 		    synchronized(this) {
-			if(renv == null) {
-			    renv = glrun(id, () -> new GLXEnvironment());
+			if(wenv == null) {
+			    wenv = glenv.new ProxyEnv(id);
 			}
 		    }
 		}
-		return(renv);
+		return(wenv);
 	    }
 
 	    private static final Pipe.Op glfb = Pipe.Op.compose(new FragColor<>(FragColor.defcolor),
@@ -1108,7 +1126,7 @@ public class GLXContext implements Providers.Factory<Toolkit> {
 
 	    public void swapbuffers(Render buf, Object mode) {
 		GLRender gbuf = (GLRender)buf;
-		if(((GLXEnvironment)gbuf.env).wnd() != this)
+		if(!Utils.eq(((GLXEnvironment.ProxyEnv)gbuf.env()).drawable, id))
 		    throw(new IllegalArgumentException());
 		if(!(mode instanceof Boolean))
 		    throw(new IllegalArgumentException());
@@ -1301,6 +1319,8 @@ public class GLXContext implements Providers.Factory<Toolkit> {
 		case XLib.SelectionRequest:
 		    selectionrequest(ev.xselectionrequest());
 		    break;
+		case XLib.EnterNotify: case XLib.LeaveNotify:
+		    break;
 		default:
 		    Warning.warn(String.format("unexpected event received for window %s: %d", id, ev.type()));
 		}
@@ -1360,6 +1380,10 @@ public class GLXContext implements Providers.Factory<Toolkit> {
 	    }
 
 	    public void event(XIFocusEvent ev) {
+		XIPointerInfo ptr;
+		synchronized(pointers) {
+		    ptr = pointers.get(ev.deviceid());
+		}
 		switch(ev.evtype()) {
 		case XInput.XI_Enter:
 		    xrun(() -> {
@@ -1370,10 +1394,11 @@ public class GLXContext implements Providers.Factory<Toolkit> {
 			synchronized(pointers) {
 			    pointers.put(dev.deviceid(), new XIPointerInfo(dev, devs));
 			}
+			callback(new GLXMouseMoveEvent(this, ptr, ev));
 		    });
 		    break;
 		default:
-		    Warning.warn(String.format("unexpected XInput event received for window %s: %d",  ev.evtype()));
+		    Warning.warn(String.format("unexpected XInput event received for window %s: %d",  id, ev.evtype()));
 		    break;
 		}
 	    }
@@ -1847,6 +1872,13 @@ public class GLXContext implements Providers.Factory<Toolkit> {
 		    this.drop = drop;
 		});
 		return(this);
+	    }
+
+	    public void stats(Collection<String> buf) {
+		int i = 0;
+		for(Runnable task : xtasks) {
+		    buf.add("X-queue " + i++ + ": " + task);
+		}
 	    }
 	}
 
@@ -2500,7 +2532,7 @@ public class GLXContext implements Providers.Factory<Toolkit> {
 	public Set<Key.Mod> mods() {return(mods);}
 
 	public String toString() {
-	    return(String.format("#<%s %s state=%x sym=%s str=\"%s\">", getClass().getSimpleName(), key, state, rawsym, (str == null) ? "" : Utils.bprint.enc(str.getBytes(Utils.utf8))));
+	    return(String.format("#<%s %s state=%x sym=%s str=\"%s\">", getClass().getSimpleName(), key, state, rawsym, (str == null) ? "" : Utils.strsafe(str)));
 	}
     }
     public static class GLXKeyPressEvent extends GLXKeyEvent implements Toolkit.KeyDownEvent {
@@ -2539,7 +2571,7 @@ public class GLXContext implements Providers.Factory<Toolkit> {
 	public final Set<MouseBtn> held;
 	public final Set<Key.Mod> mods;
 
-	public GLXMouseEvent(GLXToolkit.GLXWindow wnd, GLXToolkit.XIPointerInfo ptr, XIDeviceEvent ev) {
+	public GLXMouseEvent(GLXToolkit.GLXWindow wnd, GLXToolkit.XIPointerInfo ptr, XIGenericEvent ev) {
 	    this.wnd = wnd;
 	    this.ptr = ptr;
 	    this.wndc = Coord.of((int)ev.event_x(), (int)ev.event_y());
@@ -2560,7 +2592,7 @@ public class GLXContext implements Providers.Factory<Toolkit> {
     public static abstract class GLXMouseButtonEvent extends GLXMouseEvent {
 	public final MouseBtn button;
 
-	public GLXMouseButtonEvent(GLXToolkit.GLXWindow wnd, GLXToolkit.XIPointerInfo ptr, XIDeviceEvent ev, boolean include) {
+	public GLXMouseButtonEvent(GLXToolkit.GLXWindow wnd, GLXToolkit.XIPointerInfo ptr, XIGenericEvent ev, boolean include) {
 	    super(wnd, ptr, ev);
 	    this.button = buttonid(ptr, ev.detail());
 	    if(include)
@@ -2572,36 +2604,40 @@ public class GLXContext implements Providers.Factory<Toolkit> {
 	public MouseBtn button() {return(button);}
 
 	public String toString() {
-	    return(String.format("#<%s wnd=%s root=%s btn=%d held=%s mods=%s>", getClass().getSimpleName(), wndc, rootc, button, held, mods));
+	    return(String.format("#<%s wnd=%s root=%s btn=%s held=%s mods=%s>", getClass().getSimpleName(), wndc, rootc, button, held, mods));
 	}
     }
     public static class GLXMouseDownEvent extends GLXMouseButtonEvent implements Toolkit.MouseDownEvent {
-	GLXMouseDownEvent(GLXToolkit.GLXWindow wnd, GLXToolkit.XIPointerInfo ptr, XIDeviceEvent ev) {super(wnd, ptr, ev, true);}
+	GLXMouseDownEvent(GLXToolkit.GLXWindow wnd, GLXToolkit.XIPointerInfo ptr, XIGenericEvent ev) {super(wnd, ptr, ev, true);}
     }
     public static class GLXMouseUpEvent extends GLXMouseButtonEvent implements Toolkit.MouseUpEvent {
-	GLXMouseUpEvent(GLXToolkit.GLXWindow wnd, GLXToolkit.XIPointerInfo ptr, XIDeviceEvent ev) {super(wnd, ptr, ev, false);}
+	GLXMouseUpEvent(GLXToolkit.GLXWindow wnd, GLXToolkit.XIPointerInfo ptr, XIGenericEvent ev) {super(wnd, ptr, ev, false);}
     }
     public static class GLXMouseMoveEvent extends GLXMouseEvent implements Toolkit.MouseMoveEvent {
-	GLXMouseMoveEvent(GLXToolkit.GLXWindow wnd, GLXToolkit.XIPointerInfo ptr, XIDeviceEvent ev) {super(wnd, ptr, ev);}
+	GLXMouseMoveEvent(GLXToolkit.GLXWindow wnd, GLXToolkit.XIPointerInfo ptr, XIGenericEvent ev) {super(wnd, ptr, ev);}
     }
     public static class GLXMouseWheelEvent extends GLXMouseEvent implements Toolkit.MouseWheelEvent {
 	public final Axis axis;
 	public final int amount;
 	public final double sub;
 
-	GLXMouseWheelEvent(GLXToolkit.GLXWindow wnd, GLXToolkit.XIPointerInfo ptr, XIDeviceEvent ev, Axis axis, int amount, double sub) {
+	GLXMouseWheelEvent(GLXToolkit.GLXWindow wnd, GLXToolkit.XIPointerInfo ptr, XIGenericEvent ev, Axis axis, int amount, double sub) {
 	    super(wnd, ptr, ev);
 	    this.axis = axis;
 	    this.amount = amount;
 	    this.sub = sub;
 	}
-	GLXMouseWheelEvent(GLXToolkit.GLXWindow wnd, GLXToolkit.XIPointerInfo ptr, XIDeviceEvent ev, Axis axis, int amount) {
+	GLXMouseWheelEvent(GLXToolkit.GLXWindow wnd, GLXToolkit.XIPointerInfo ptr, XIGenericEvent ev, Axis axis, int amount) {
 	    this(wnd, ptr, ev, axis, amount, amount);
 	}
 
 	public Axis axis() {return(axis);}
 	public int amount() {return(amount);}
 	public double subamount() {return(sub);}
+
+	public String toString() {
+	    return(String.format("#<%s wnd=%s root=%s wheel=%s/%d(%.3f) held=%s mods=%s>", getClass().getSimpleName(), wndc, rootc, axis, amount, sub, held, mods));
+	}
     }
 
     public static final Map<XID, Key.Std> stdsyms = Utils.<XID, Key.Std>map()

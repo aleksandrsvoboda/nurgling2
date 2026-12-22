@@ -139,7 +139,7 @@ public class WebSeat {
 
     /** Password login when a password is given (a token is then saved in the client's store, as
      *  "Remember me" does), else the client's saved token for this account. */
-    static Login login(String server, String user, String pass) throws IOException {
+    static Login login(String server, String user, String pass) throws IOException, InterruptedException {
 	AuthClient cl = new AuthClient(new NamedSocketAddress(server, 1871));
 	try {
 	    AuthClient.Credentials cred;

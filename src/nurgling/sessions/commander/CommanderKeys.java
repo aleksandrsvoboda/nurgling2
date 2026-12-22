@@ -2,6 +2,7 @@ package nurgling.sessions.commander;
 
 import haven.KeyBinding;
 import haven.KeyMatch;
+import haven.Widget;
 import nurgling.NGameUI;
 import nurgling.i18n.L10n;
 import nurgling.sessions.SessionContext;
@@ -26,8 +27,8 @@ public final class CommanderKeys {
 
     private CommanderKeys() {}
 
-    public static boolean key(Commander cm, Squad sq, NGameUI gui, KeyEvent ev) {
-        int code = ev.getKeyCode();
+    public static boolean key(Commander cm, Squad sq, NGameUI gui, Widget.KeyDownEvent ev) {
+        int code = ev.code;
         if (kb_alert.key().match(ev)) {
             Alerts.Alert a = cm.jumpToAlert();
             say(gui, (a == null) ? L10n.get("commander.msg.no_alert") : a.text);
@@ -59,14 +60,14 @@ public final class CommanderKeys {
             return true;
         }
         /* Shift+1..0: the Commander quick bar's slots. */
-        if (ev.isShiftDown() && !ev.isControlDown() && !ev.isAltDown() && code >= KeyEvent.VK_0 && code <= KeyEvent.VK_9) {
+        if ((ev.mods & KeyMatch.MODS) == KeyMatch.S && code >= KeyEvent.VK_0 && code <= KeyEvent.VK_9) {
             int slot = (code == KeyEvent.VK_0) ? 9 : code - KeyEvent.VK_1;
             QuickBar.use(slot, gui);
             return true;
         }
-        if (code >= KeyEvent.VK_F5 && code <= KeyEvent.VK_F8 && !ev.isAltDown() && !ev.isShiftDown()) {
+        if (code >= KeyEvent.VK_F5 && code <= KeyEvent.VK_F8 && (ev.mods & (KeyMatch.M | KeyMatch.S)) == 0) {
             int i = code - KeyEvent.VK_F5;
-            if (ev.isControlDown()) {
+            if ((ev.mods & KeyMatch.C) != 0) {
                 cm.mark(i, gui);
                 say(gui, L10n.get("commander.msg.mark_set", i + 5));
             } else if (!cm.recallMark(i)) {

@@ -40,7 +40,36 @@ import static haven.ffi.FUtils.*;
 import static java.lang.foreign.ValueLayout.ADDRESS;
 
 public abstract class Win32 {
+    public static final Charset latin1 = Charset.forName("ISO-8859-1");
+
     public static final int S_OK = 0;
+
+    public static final int ERROR_SUCCESS = 0;
+    public static final int ERROR_FILE_NOT_FOUND = 2;
+    public static final int ERROR_ACCESS_DENIED = 5;
+    public static final int ERROR_MORE_DATA = 234;
+
+    public static final int FORMAT_MESSAGE_ALLOCATE_BUFFER = 0x0100;
+    public static final int FORMAT_MESSAGE_IGNORE_INSERTS  = 0x0200;
+    public static final int FORMAT_MESSAGE_FROM_STRING     = 0x0400;
+    public static final int FORMAT_MESSAGE_FROM_HMODULE    = 0x0800;
+    public static final int FORMAT_MESSAGE_FROM_SYSTEM     = 0x1000;
+    public static final int FORMAT_MESSAGE_ARGUMENT_ARRAY  = 0x2000;
+
+    public static final int LANG_NEUTRAL   = 0x00;
+    public static final int LANG_ENGLISH   = 0x09;
+    public static final int LANG_INVARIANT = 0x7f;
+    public static final int SUBLANG_NEUTRAL            = 0x00;
+    public static final int SUBLANG_DEFAULT            = 0x01;
+    public static final int SUBLANG_SYS_DEFAULT        = 0x02;
+    public static final int SUBLANG_CUSTOM_DEFAULT     = 0x03;
+    public static final int SUBLANG_CUSTOM_UNSPECIFIED = 0x04;
+    public static final int SUBLANG_UI_CUSTOM_DEFAULT  = 0x05;
+    public static final int SUBLANG_ENGLISH_US         = 0x01;
+
+    public static final int GMEM_FIXED    = 0x0000;
+    public static final int GMEM_MOVEABLE = 0x0002;
+    public static final int GMEM_ZEROINIT = 0x0040;
 
     public static final int WS_OVERLAPPED = 0x00000000;
     public static final int WS_MAXIMIZEBOX = 0x00010000;
@@ -98,31 +127,47 @@ public abstract class Win32 {
     public static final int SWP_DEFERERASE     = 0x2000;
     public static final int SWP_ASYNCWINDOWPOS = 0x4000;
 
-    public static final int WM_SIZE          = 0x0005;
-    public static final int WM_SETFOCUS      = 0x0007;
-    public static final int WM_KILLFOCUS     = 0x0008;
-    public static final int WM_CLOSE         = 0x0010;
-    public static final int WM_SHOWWINDOW    = 0x0018;
-    public static final int WM_SETCURSOR     = 0x0020;
-    public static final int WM_GETMINMAXINFO = 0x0024;
-    public static final int WM_SETICON       = 0x0080;
-    public static final int WM_KEYDOWN       = 0x0100;
-    public static final int WM_KEYUP         = 0x0101;
-    public static final int WM_SYSKEYDOWN    = 0x0104;
-    public static final int WM_SYSKEYUP      = 0x0105;
-    public static final int WM_SYSCOMMAND    = 0x0112;
-    public static final int WM_MOUSEMOVE     = 0x0200;
-    public static final int WM_LBUTTONDOWN   = 0x0201;
-    public static final int WM_LBUTTONUP     = 0x0202;
-    public static final int WM_RBUTTONDOWN   = 0x0204;
-    public static final int WM_RBUTTONUP     = 0x0205;
-    public static final int WM_MBUTTONDOWN   = 0x0207;
-    public static final int WM_MBUTTONUP     = 0x0208;
-    public static final int WM_MOUSEWHEEL    = 0x020a;
-    public static final int WM_XBUTTONDOWN   = 0x020b;
-    public static final int WM_XBUTTONUP     = 0x020c;
-    public static final int WM_HMOUSEWHEEL   = 0x020e;
-    public static final int WM_USER          = 0x0400;
+    public static final int WM_SIZE                 = 0x0005;
+    public static final int WM_SETFOCUS             = 0x0007;
+    public static final int WM_KILLFOCUS            = 0x0008;
+    public static final int WM_CLOSE                = 0x0010;
+    public static final int WM_SHOWWINDOW           = 0x0018;
+    public static final int WM_SETCURSOR            = 0x0020;
+    public static final int WM_GETMINMAXINFO        = 0x0024;
+    public static final int WM_SETICON              = 0x0080;
+    public static final int WM_KEYDOWN              = 0x0100;
+    public static final int WM_KEYUP                = 0x0101;
+    public static final int WM_CHAR                 = 0x0102;
+    public static final int WM_SYSKEYDOWN           = 0x0104;
+    public static final int WM_SYSKEYUP             = 0x0105;
+    public static final int WM_SYSCHAR              = 0x0106;
+    public static final int WM_IME_STARTCOMPOSITION = 0x010d;
+    public static final int WM_IME_ENDCOMPOSITION   = 0x010e;
+    public static final int WM_IME_COMPOSITION      = 0x010f;
+    public static final int WM_SYSCOMMAND           = 0x0112;
+    public static final int WM_MOUSEMOVE            = 0x0200;
+    public static final int WM_LBUTTONDOWN          = 0x0201;
+    public static final int WM_LBUTTONUP            = 0x0202;
+    public static final int WM_RBUTTONDOWN          = 0x0204;
+    public static final int WM_RBUTTONUP            = 0x0205;
+    public static final int WM_MBUTTONDOWN          = 0x0207;
+    public static final int WM_MBUTTONUP            = 0x0208;
+    public static final int WM_MOUSEWHEEL           = 0x020a;
+    public static final int WM_XBUTTONDOWN          = 0x020b;
+    public static final int WM_XBUTTONUP            = 0x020c;
+    public static final int WM_HMOUSEWHEEL          = 0x020e;
+    public static final int WM_IME_SETCONTEXT       = 0x0281;
+    public static final int WM_IME_NOTIFY           = 0x0282;
+    public static final int WM_IME_CONTROL          = 0x0283;
+    public static final int WM_IME_COMPOSITIONFULL  = 0x0284;
+    public static final int WM_IME_SELECT           = 0x0285;
+    public static final int WM_IME_CHAR             = 0x0286;
+    public static final int WM_IME_REQUEST          = 0x0288;
+    public static final int WM_IME_KEYDOWN          = 0x0290;
+    public static final int WM_IME_KEYUP            = 0x0291;
+    public static final int WM_DESTROYCLIPBOARD     = 0x0307;
+    public static final int WM_USER                 = 0x0400;
+    public static final int WM_APP                  = 0x8000;
 
     public static final int SC_KEYMENU = 0xf100;
     public static final int ICON_SMALL = 0;
@@ -166,6 +211,24 @@ public abstract class Win32 {
     public static final int MK_XBUTTON1 = 0x0020;
     public static final int MK_XBUTTON2 = 0x0040;
 
+    public static final int VK_PROCESSKEY = 0xe5;
+
+    public static final int RRF_RT_ANY = 0xffff;
+    public static final int REG_NONE = 0;
+    public static final int REG_SZ = 1;
+    public static final int REG_EXPAND_SZ = 2;
+    public static final int REG_BINARY = 3;
+    public static final int REG_DWORD = 4;
+    public static final int REG_DWORD_LITTLE_ENDIAN = 4;
+    public static final int REG_DWORD_BIG_ENDIAN = 5;
+    public static final int REG_LINK = 6;
+    public static final int REG_MULTI_SZ = 7;
+    public static final int REG_RESOURCE_LIST = 8;
+    public static final int REG_FULL_RESOURCE_DESCRIPTOR = 9;
+    public static final int REG_RESOURCE_REQUIREMENTS_LIST = 10;
+    public static final int REG_QWORD = 11;
+    public static final int REG_QWORD_LITTLE_ENDIAN = 11;
+
     public static final int PFD_DOUBLEBUFFER   = 0x00000001;
     public static final int PFD_DRAW_TO_WINDOW = 0x00000004;
     public static final int PFD_SUPPORT_OPENGL = 0x00000020;
@@ -185,10 +248,31 @@ public abstract class Win32 {
     public static final int SM_CXCURSOR = 13;
     public static final int SM_CYCURSOR = 14;
 
-    public static final int BI_BITFIELDS = 3;
-    public static final int DIB_RGB_COLORS = 0;
-    public static final int DIB_PAL_COLORS = 1;
+    public static final int BI_RGB       =  0;
+    public static final int BI_RLE8      =  1;
+    public static final int BI_RLE4      =  2;
+    public static final int BI_BITFIELDS =  3;
+    public static final int BI_JPEG      =  4;
+    public static final int BI_PNG       =  5;
+    public static final int BI_CMYK      = 11;
+    public static final int BI_CMYKRLE8  = 12;
+    public static final int BI_CMYKRLE4  = 13;
+    public static final int DIB_RGB_COLORS  = 0;
+    public static final int DIB_PAL_COLORS  = 1;
     public static final int DIB_PAL_INDICES = 2;
+
+    public static final int CF_TEXT = 1;
+    public static final int CF_BITMAP = 2;
+    public static final int CF_TIFF = 6;
+    public static final int CF_DIB = 8;
+    public static final int CF_UNICODETEXT = 13;
+    public static final int CF_HDROP = 15;
+    public static final int CF_DIBV5 = 17;
+
+    public static final Handle HKEY_CLASSES_ROOT = Handle.of(0x80000000);
+    public static final Handle HKEY_CURRENT_USER = Handle.of(0x80000001);
+    public static final Handle HKEY_LOCAL_MACHINE = Handle.of(0x80000002);
+    public static final Handle HKEY_USERS = Handle.of(3);
 
     public static class Handle {
 	public static final Handle nil = new Handle(MemorySegment.NULL);
@@ -196,6 +280,7 @@ public abstract class Win32 {
 
 	private Handle(MemorySegment bits) {this.bits = bits;}
 	static Handle of(MemorySegment bits) {return(nullp(bits) ? nil : new Handle(bits));}
+	static Handle of(long bits) {return((bits == 0) ? nil : new Handle(MemorySegment.ofAddress(bits)));}
 
 	public int hashCode() {return(Long.hashCode(bits.address()));}
 	public boolean equals(Object x) {return((x instanceof Handle) && (((Handle)x).bits.equals(this.bits)));}
@@ -222,12 +307,37 @@ public abstract class Win32 {
     }
     public abstract WndClassEx WndClassEx();
 
+    public static abstract class POINT extends StructInstance {
+	protected POINT(MemorySegment mem) {
+	    super(mem);
+	}
+
+	MemorySegment mem() {return(mem);}
+
+	public abstract POINT x(int value);
+	public abstract int x();
+	public abstract POINT y(int value);
+	public abstract int y();
+
+	public Coord c() {return(Coord.of(x(), y()));}
+	public POINT c(Coord c) {x(c.x); y(c.y); return(this);}
+    }
+    public abstract MemoryLayout C_POINT();
+    public abstract POINT POINT(MemorySegment mem);
+    public abstract POINT POINT(SegmentAllocator alloc);
+    public abstract POINT POINT();
+    public POINT POINT(Coord c) {return(POINT().c(c));}
+
     public static abstract class MSG extends StructInstance {
 	protected MSG(MemorySegment mem) {
 	    super(mem);
 	}
 
 	MemorySegment mem() {return(mem);}
+	public abstract Handle hwnd();
+	public abstract int message();
+	public abstract long wparam();
+	public abstract long lparam();
     }
     public abstract MSG MSG();
 
@@ -286,21 +396,59 @@ public abstract class Win32 {
 
 	MemorySegment mem() {return(mem);}
 
+	public abstract long sizeof();
+
+	public abstract int bV5Size();
 	public abstract int bV5Width();
 	public abstract int bV5Height();
 	public abstract int bV5BitCount();
+	public abstract int bV5Compression();
+	public abstract int bV5SizeImage();
+	public abstract int bV5ClrUsed();
+	public abstract int bV5RedMask();
+	public abstract int bV5GreenMask();
+	public abstract int bV5BlueMask();
+	public abstract int bV5AlphaMask();
 
+	public abstract BITMAPV5HEADER bV5Size(int v);
 	public abstract BITMAPV5HEADER bV5Width(int v);
 	public abstract BITMAPV5HEADER bV5Height(int v);
 	public abstract BITMAPV5HEADER bV5Planes(int v);
 	public abstract BITMAPV5HEADER bV5BitCount(int v);
 	public abstract BITMAPV5HEADER bV5Compression(int v);
+	public abstract BITMAPV5HEADER bV5SizeImage(int v);
+	public abstract BITMAPV5HEADER bV5ClrUsed(int v);
 	public abstract BITMAPV5HEADER bV5RedMask(int v);
 	public abstract BITMAPV5HEADER bV5GreenMask(int v);
 	public abstract BITMAPV5HEADER bV5BlueMask(int v);
 	public abstract BITMAPV5HEADER bV5AlphaMask(int v);
     }
+    public abstract int sizeof_BITMAPV5HEADER();
     public abstract BITMAPV5HEADER BITMAPV5HEADER();
+    public abstract BITMAPV5HEADER BITMAPV5HEADER(MemorySegment mem);
+
+    public static abstract class DROPFILES extends StructInstance {
+	protected DROPFILES(MemorySegment mem) {
+	    super(mem);
+	}
+
+	MemorySegment mem() {return(mem);}
+
+	public abstract long sizeof();
+
+	public abstract int pFiles();
+	public abstract Coord pt();
+	public abstract boolean fNC();
+	public abstract boolean fWide();
+
+	public abstract DROPFILES pFiles(int v);
+	public abstract DROPFILES pt(Coord v);
+	public abstract DROPFILES fNC(boolean v);
+	public abstract DROPFILES fWide(boolean v);
+    }
+    public abstract int sizeof_DROPFILES();
+    public abstract DROPFILES DROPFILES(int extra);
+    public abstract DROPFILES DROPFILES(MemorySegment mem);
 
     public static abstract class ICONINFO extends StructInstance {
 	protected ICONINFO(MemorySegment mem) {
@@ -352,15 +500,43 @@ public abstract class Win32 {
     }
     public abstract PIXELFORMATDESCRIPTOR PIXELFORMATDESCRIPTOR();
 
-    public abstract int GetLastError();
+    public static abstract class OSVERSIONINFOEX extends StructInstance {
+	protected OSVERSIONINFOEX(MemorySegment mem) {
+	    super(mem);
+	}
+
+	MemorySegment mem() {return(mem);}
+
+	public abstract int dwMajorVersion();
+	public abstract int dwMinorVersion();
+	public abstract int dwBuildNumber();
+	public abstract int dwPlatformId();
+	public abstract String szCSDVersion();
+	public abstract int wServicePackMajor();
+	public abstract int wServicePackMinor();
+	public abstract int wSuiteMask();
+	public abstract int wProductType();
+    }
+
+    public abstract Charset C_WCHARSET();
+
     public abstract int GetCurrentThreadId();
+    public abstract int GetLastError();
+    abstract String FormatMessage(int flags, MemorySegment src, int msgid, int langid);
     public abstract Handle GetModuleHandle(String lpModuleName);
+    public abstract int GetACP();
+    public abstract Handle GlobalAlloc(int flags, int bytes);
+    public abstract void GlobalFree(Handle mem);
+    public abstract long GlobalSize(Handle mem);
+    public abstract MemorySegment GlobalLock(Handle mem);
+    public abstract boolean GlobalUnlock(Handle mem);
     public abstract int RegisterClassEx(WndClassEx cls);
     public abstract void UnregisterClass(String lpClassName, Handle hInstance);
     public abstract Handle CreateWindowEx(int dwExStyle, String lpClassName, String lpWindowName, int dwStyle, Coord pos, Coord size, Handle hWndParent, Handle hMenu, Handle hInstance);
     public abstract int DestroyWindow(Handle hWnd);
     public abstract boolean GetMessage(MSG lpMsg, Handle hWnd, int wMsgFilterMin, int wMsgFilterMax);
     public abstract boolean PeekMessage(Win32.MSG lpMsg, Handle hWnd, int wMsgFilterMin, int wMsgFilterMax, int wRemoveMsg);
+    public abstract boolean TranslateMessage(Win32.MSG lpMsg);
     public abstract long DispatchMessage(Win32.MSG lpMsg);
     public abstract void PostMessage(Handle hWnd, int Msg, long wParam, long lParam);
     public abstract int SendMessage(Handle hWnd, int Msg, long wParam, long lParam);
@@ -374,6 +550,8 @@ public abstract class Win32 {
     public abstract Area AdjustWindowRectEx(Area rect, int dwStyle, boolean bMenu, int dwExStyle);
     public abstract void SetWindowText(Handle hWnd, String lpString);
     public abstract Coord ScreenToClient(Handle hWnd, Coord point);
+    public abstract Coord ClientToScreen(Handle hWnd, Coord point);
+    public abstract Handle WindowFromPoint(Coord point);
     public abstract List<Handle> EnumDisplayMonitors();
     public abstract Handle MonitorFromWindow(Handle hWnd, int dwFlags);
     public abstract void GetMonitorInfo(Handle hMonitor, MONITORINFO lpmi);
@@ -395,14 +573,28 @@ public abstract class Win32 {
     public abstract Handle SetCursor(Handle hCursor);
     public abstract Handle LoadCursor(Handle hInstance, int cursor);
     public abstract void DestroyIcon(Handle ho);
+    public abstract int RegisterClipboardFormat(String format);
+    public abstract String GetClipboardFormatName(int format);
+    public abstract void OpenClipboard(Handle newowner);
+    public abstract void CloseClipboard();
+    public abstract boolean IsClipboardFormatAvailable(int format);
+    public abstract Handle GetClipboardData(int format);
+    public abstract void EmptyClipboard();
+    public abstract void SetClipboardData(int format, Handle mem);
+    public abstract Object RegGetValue(Handle hKey, String lpSubKey, String lpValue, int dwFlags);
     public abstract void DeleteObject(Handle ho);
     public abstract void ShellExecuteEx(Win32.SHELLEXECUTEINFO pExecInfo);
+    public abstract OSVERSIONINFOEX RtlGetVersion();
     public abstract int ChoosePixelFormat(Handle hDC, PIXELFORMATDESCRIPTOR ppfd);
     public abstract void SetPixelFormat(Handle hDC, int format, Win32.PIXELFORMATDESCRIPTOR ppfd);
     public abstract int DescribePixelFormat(Handle hDC, int iPixelFormat, Win32.PIXELFORMATDESCRIPTOR ppfd);
     public abstract void SwapBuffers(Handle hDC);
 
     public int SendMessage(Handle hWnd, int Msg, long wParam, Handle lParam) {return(SendMessage(hWnd, Msg, wParam, nhandle(lParam).address()));}
+
+    public int MAKELANGID(int p, int s) {
+	return((p & 0x3ff) | ((s & 0x3f) << 10));
+    }
 
     public RuntimeException lasterror() {
 	return(new StdError(GetLastError()));
@@ -414,6 +606,35 @@ public abstract class Win32 {
 	return(h.bits);
     }
 
+    private static final Map<Integer, Charset> codepages = new HashMap<>();
+    public Charset codepage(int id, Charset def) {
+	switch(id) {
+	case 65001: return(Utils.utf8);
+	case 25891: return(latin1);
+	}
+	Charset ret;
+	synchronized(codepages) {
+	    if(!codepages.containsKey(id)) {
+		String name;
+		switch(id) {
+		case 932: name = "Shift_JIS"; break;
+		case 936: name = "GBK";       break;
+		case 949: name = "EUC-KR";    break;
+		case 950: name = "Big5";      break;
+		default:  name = "cp" + id;   break;
+		}
+		try {
+		    ret = Charset.forName(name);
+		} catch(IllegalArgumentException e) {
+		    ret = null;
+		}
+		codepages.put(id, ret);
+	    }
+	    ret = codepages.get(id);
+	}
+	return((ret == null) ? def : ret);
+    }
+
     static class Win64Unicode extends Win32 {
 	static final Charset C_WCHARSET = Charset.forName(ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN ? "UTF-16LE" : "UTF-16BE");
 	static final MemoryLayout WCHAR = ValueLayout.JAVA_SHORT;
@@ -422,7 +643,12 @@ public abstract class Win32 {
 	static final MemoryLayout SHORT = C_SHORT;
 	static final MemoryLayout UINT = C_INT;
 	static final MemoryLayout LONG = C_LONG;
+	static final MemoryLayout INT32 = ValueLayout.JAVA_INT;
+	static final MemoryLayout UINT32 = ValueLayout.JAVA_INT;
 	static final MemoryLayout ULONG = C_LONG;
+	static final MemoryLayout NTSTATUS = LONG;
+	static final MemoryLayout USHORT = C_SHORT;
+	static final MemoryLayout UCHAR = C_CHAR;
 	static final MemoryLayout WORD = C_SHORT;
 	static final MemoryLayout DWORD = C_LONG;
 	static final MemoryLayout PVOID = ADDRESS;
@@ -437,6 +663,7 @@ public abstract class Win32 {
 	static final MemoryLayout HCURSOR = HANDLE;
 	static final MemoryLayout HDC = HANDLE;
 	static final MemoryLayout HGDIOBJ = HANDLE;
+	static final MemoryLayout HGLOBAL = HANDLE;
 	static final MemoryLayout HICON = HANDLE;
 	static final MemoryLayout HINSTANCE = HANDLE;
 	static final MemoryLayout HKEY = HANDLE;
@@ -450,12 +677,18 @@ public abstract class Win32 {
 	static final MemoryLayout LPWSTR = ADDRESS;
 	static final MemoryLayout LPCWSTR = ADDRESS;
 	static final MemoryLayout LRESULT = LONG_PTR;
+	static final MemoryLayout LSTATUS = LONG;
 	static final MemoryLayout WPARAM = UINT_PTR;
 	static final MemoryLayout LPARAM = LONG_PTR;
-	private final SymbolLookup kernel32 = SymbolLookup.libraryLookup("KERNEL32.DLL", Arena.global());
-	private final SymbolLookup user32 = SymbolLookup.libraryLookup("USER32.DLL", Arena.global());
-	private final SymbolLookup gdi32 = SymbolLookup.libraryLookup("GDI32.DLL", Arena.global());
-	private final SymbolLookup shell32 = SymbolLookup.libraryLookup("SHELL32.DLL", Arena.global());
+	static final MemoryLayout CLIPFORMAT = WORD;
+	private final SymbolLookup kernel32 = loadlib("KERNEL32.DLL", Arena.global());
+	private final SymbolLookup user32 = loadlib("USER32.DLL", Arena.global());
+	private final SymbolLookup gdi32 = loadlib("GDI32.DLL", Arena.global());
+	private final SymbolLookup shell32 = loadlib("SHELL32.DLL", Arena.global());
+	private final SymbolLookup advapi32 = loadlib("ADVAPI32.DLL", Arena.global());
+	private final SymbolLookup ntdll = loadlib("NTDLL.DLL", Arena.global());
+
+	public Charset C_WCHARSET() {return(C_WCHARSET);}
 
 	static MemorySegment wstr(Arena st, String str) {
 	    if(str == null)
@@ -468,7 +701,7 @@ public abstract class Win32 {
 	    try {
 		return((int)GetCurrentThreadId.invoke());
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	}
 
@@ -477,7 +710,24 @@ public abstract class Win32 {
 	    try {
 		return((int)GetLastError.invoke());
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
+	    }
+	}
+
+	private final MethodHandle FormatMessageW = ld.downcallHandle(kernel32.find("FormatMessageW").get(), FunctionDescriptor.of(DWORD, DWORD, ADDRESS, DWORD, DWORD, ADDRESS, DWORD, ADDRESS));
+	String FormatMessage(int flags, MemorySegment src, int msgid, int langid) {
+	    try(Arena st = Arena.ofConfined()) {
+		int max = 1024;
+		MemorySegment buf = st.allocate(max);
+		int rv;
+		try {
+		    rv = (int)FormatMessageW.invoke(flags, (src == null) ? MemorySegment.NULL : src, msgid, langid, buf, max, MemorySegment.NULL);
+		} catch(Throwable e) {
+		    throw(new InvocationException(e));
+		}
+		if(rv == 0)
+		    throw(lasterror());
+		return(C_WCHARSET.decode(buf.asByteBuffer().limit(rv * 2)).toString());
 	    }
 	}
 
@@ -488,12 +738,85 @@ public abstract class Win32 {
 		try {
 		    rv = (MemorySegment)GetModuleHandleW.invoke(wstr(st, lpModuleName));
 		} catch(Throwable e) {
-		    throw(new RuntimeException(e));
+		    throw(new InvocationException(e));
 		}
 		if(nullp(rv))
 		    throw(lasterror());
 		return(Handle.of(rv));
 	    }
+	}
+
+	private final MethodHandle GetACP = ld.downcallHandle(kernel32.find("GetACP").get(), FunctionDescriptor.of(UINT));
+	public int GetACP() {
+	    try {
+		return((int)GetACP.invoke());
+	    } catch(Throwable e) {
+		throw(new InvocationException(e));
+	    }
+	}
+
+	private final MethodHandle GlobalAlloc = ld.downcallHandle(kernel32.find("GlobalAlloc").get(), FunctionDescriptor.of(HGLOBAL, UINT, SIZE_T));
+	public Handle GlobalAlloc(int flags, int bytes) {
+	    MemorySegment rv;
+	    try {
+		rv = (MemorySegment)GlobalAlloc.invoke(flags, bytes);
+	    } catch(Throwable e) {
+		throw(new InvocationException(e));
+	    }
+	    if(nullp(rv))
+		throw(lasterror());
+	    return(Handle.of(rv));
+	}
+
+	private final MethodHandle GlobalFree = ld.downcallHandle(kernel32.find("GlobalFree").get(), FunctionDescriptor.of(HGLOBAL, HGLOBAL));
+	public void GlobalFree(Handle mem) {
+	    MemorySegment rv;
+	    try {
+		rv = (MemorySegment)GlobalFree.invoke(mem.bits);
+	    } catch(Throwable e) {
+		throw(new InvocationException(e));
+	    }
+	    if(!nullp(rv))
+		throw(lasterror());
+	}
+
+	private final MethodHandle GlobalSize = ld.downcallHandle(kernel32.find("GlobalSize").get(), FunctionDescriptor.of(SIZE_T, HGLOBAL));
+	public long GlobalSize(Handle mem) {
+	    try {
+		return((long)GlobalSize.invoke(mem.bits));
+	    } catch(Throwable e) {
+		throw(new InvocationException(e));
+	    }
+	}
+
+	private final MethodHandle GlobalLock = ld.downcallHandle(kernel32.find("GlobalLock").get(), FunctionDescriptor.of(ADDRESS, HGLOBAL));
+	public MemorySegment GlobalLock(Handle mem) {
+	    long size = GlobalSize(mem);
+	    MemorySegment rv;
+	    try {
+		rv = (MemorySegment)GlobalLock.invoke(mem.bits);
+	    } catch(Throwable e) {
+		throw(new InvocationException(e));
+	    }
+	    if(nullp(rv))
+		throw(lasterror());
+	    return(rv.reinterpret(size));
+	}
+
+	private final MethodHandle GlobalUnlock = ld.downcallHandle(kernel32.find("GlobalUnlock").get(), FunctionDescriptor.of(BOOL, HGLOBAL));
+	public boolean GlobalUnlock(Handle mem) {
+	    int rv;
+	    try {
+		rv = (int)GlobalUnlock.invoke(mem.bits);
+	    } catch(Throwable e) {
+		throw(new InvocationException(e));
+	    }
+	    if(rv != 0)
+		return(true);
+	    int err = GetLastError();
+	    if(err != ERROR_SUCCESS)
+		throw(new StdError(err));
+	    return(false);
 	}
 
 	static final StructLayout _WndClassExW = struct(new MemoryLayout[] {
@@ -571,7 +894,7 @@ public abstract class Win32 {
 		try {
 		    rv = (short)RegisterClassExW.invoke(cls.mem()) & 0xffff;
 		} catch(Throwable e) {
-		    throw(new RuntimeException(e));
+		    throw(new InvocationException(e));
 		}
 		if(rv == 0)
 		    throw(lasterror());
@@ -586,7 +909,7 @@ public abstract class Win32 {
 		try {
 		    rv = (int)UnregisterClassW.invoke(wstr(st, lpClassName), hInstance.bits);
 		} catch(Throwable e) {
-		    throw(new RuntimeException(e));
+		    throw(new InvocationException(e));
 		}
 		if(rv == 0)
 		    throw(lasterror());
@@ -603,7 +926,7 @@ public abstract class Win32 {
 							       (size == null) ? CW_USEDEFAULT : size.x, (size == null) ? CW_USEDEFAULT : size.y,
 							       nhandle(hWndParent), nhandle(hMenu), nhandle(hInstance), MemorySegment.NULL);
 		} catch(Throwable e) {
-		    throw(new RuntimeException(e));
+		    throw(new InvocationException(e));
 		}
 		if(nullp(rv))
 		    throw(lasterror());
@@ -617,30 +940,62 @@ public abstract class Win32 {
 	    try {
 		rv = (int)DestroyWindow.invoke(hWnd.bits);
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	    if(rv == 0)
 		throw(lasterror());
 	    return(rv);
 	}
 
-	static final StructLayout POINT = struct(new MemoryLayout[] {
+	static final StructLayout _POINT = struct(new MemoryLayout[] {
 		LONG.withName("x"),
 		LONG.withName("y"),
 	    });
-	static final StructLayout RECT = struct(new MemoryLayout[] {
+	public static class POINT extends Win32.POINT {
+	    private POINT(MemorySegment mem) {
+		super(mem);
+	    }
+	    private POINT(SegmentAllocator alloc) {
+		this(alloc.allocate(_POINT));
+	    }
+	    protected POINT() {
+		this(Arena.ofAuto());
+	    }
+
+	    protected StructLayout $layout() {return(_POINT);}
+
+	    private static final VarHandle x = _POINT.varHandle(PathElement.groupElement("x"));
+	    public POINT x(int value) {x.set(mem, 0, value); return(this);}
+	    public int x() {return((int)x.get(mem, 0));}
+	    private static final VarHandle y = _POINT.varHandle(PathElement.groupElement("y"));
+	    public POINT y(int value) {y.set(mem, 0, value); return(this);}
+	    public int y() {return((int)y.get(mem, 0));}
+	}
+	public MemoryLayout C_POINT() {return(_POINT);}
+	public POINT POINT(MemorySegment mem) {
+	    return(new POINT(mem));
+	}
+	public POINT POINT(SegmentAllocator alloc) {
+	    return(new POINT(alloc));
+	}
+	public POINT POINT() {
+	    return(new POINT());
+	}
+
+	static final StructLayout _RECT = struct(new MemoryLayout[] {
 		LONG.withName("left"),
 		LONG.withName("top"),
 		LONG.withName("right"),
 		LONG.withName("bottom"),
 	    });
+
 	static final StructLayout _MSG = struct(new MemoryLayout[] {
 		HWND.withName("hwnd"),
 		UINT.withName("message"),
 		WPARAM.withName("wparam"),
 		LPARAM.withName("lparam"),
 		DWORD.withName("time"),
-		POINT.withName("pt"),
+		_POINT.withName("pt"),
 		DWORD.withName("lPrivate"),
 	    });
 	public static class MSG extends Win32.MSG {
@@ -652,6 +1007,15 @@ public abstract class Win32 {
 	    }
 
 	    protected StructLayout $layout() {return(_MSG);}
+
+	    private static final VarHandle hwnd = _MSG.varHandle(PathElement.groupElement("hwnd"));
+	    public Handle hwnd() {return(Handle.of((MemorySegment)hwnd.get(mem, 0)));}
+	    private static final VarHandle message = _MSG.varHandle(PathElement.groupElement("message"));
+	    public int message() {return((int)message.get(mem, 0));}
+	    private static final VarHandle wparam = _MSG.varHandle(PathElement.groupElement("wparam"));
+	    public long wparam() {return((long)wparam.get(mem, 0));}
+	    private static final VarHandle lparam = _MSG.varHandle(PathElement.groupElement("lparam"));
+	    public long lparam() {return((long)lparam.get(mem, 0));}
 	}
 
 	public MSG MSG() {
@@ -659,11 +1023,11 @@ public abstract class Win32 {
 	}
 
 	static final StructLayout _MINMAXINFO = struct(new MemoryLayout[] {
-		POINT.withName("ptReserved"),
-		POINT.withName("ptMaxSize"),
-		POINT.withName("ptMaxPosition"),
-		POINT.withName("ptMinTrackSize"),
-		POINT.withName("ptMaxTrackSize"),
+		_POINT.withName("ptReserved"),
+		_POINT.withName("ptMaxSize"),
+		_POINT.withName("ptMaxPosition"),
+		_POINT.withName("ptMinTrackSize"),
+		_POINT.withName("ptMaxTrackSize"),
 	    });
 	public static class MINMAXINFO extends Win32.MINMAXINFO {
 	    private MINMAXINFO(MemorySegment mem) {
@@ -700,7 +1064,7 @@ public abstract class Win32 {
 	    try {
 		rv = (int)GetMessageW.invoke(lpMsg.mem(), nhandle(hWnd), wMsgFilterMin, wMsgFilterMax);
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	    if(rv == -1)
 		throw(lasterror());
@@ -713,7 +1077,17 @@ public abstract class Win32 {
 	    try {
 		rv = (int)PeekMessageW.invoke(lpMsg.mem(), nhandle(hWnd), wMsgFilterMin, wMsgFilterMax, wRemoveMsg);
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
+	    }
+	    return(rv != 0);
+	}
+	private final MethodHandle TranslateMessage = ld.downcallHandle(user32.find("TranslateMessage").get(), FunctionDescriptor.of(BOOL, ADDRESS));
+	public boolean TranslateMessage(Win32.MSG lpMsg) {
+	    int rv;
+	    try {
+		rv = (int)TranslateMessage.invoke(lpMsg.mem());
+	    } catch(Throwable e) {
+		throw(new InvocationException(e));
 	    }
 	    return(rv != 0);
 	}
@@ -723,7 +1097,7 @@ public abstract class Win32 {
 	    try {
 		return((long)DispatchMessageW.invoke(lpMsg.mem()));
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	}
 
@@ -733,7 +1107,7 @@ public abstract class Win32 {
 	    try {
 		rv = (int)PostMessageW.invoke(nhandle(hWnd), Msg, wParam, lParam);
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	    if(rv == 0)
 		throw(lasterror());
@@ -744,7 +1118,7 @@ public abstract class Win32 {
 	    try {
 		return((int)SendMessageW.invoke(nhandle(hWnd), Msg, wParam, lParam));
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	}
 
@@ -754,7 +1128,7 @@ public abstract class Win32 {
 	    try {
 		rv = (int)PostThreadMessageW.invoke(idThread, Msg, wParam, lParam);
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	    if(rv == 0)
 		throw(lasterror());
@@ -765,7 +1139,7 @@ public abstract class Win32 {
 	    try {
 		return((long)DefWindowProcW.invoke(nhandle(hWnd), Msg, wParam, lParam));
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	}
 
@@ -774,7 +1148,7 @@ public abstract class Win32 {
 	    try {
 		return((int)ShowWindow.invoke(hWnd.bits, nCmdShow) != 0);
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	}
 
@@ -783,7 +1157,7 @@ public abstract class Win32 {
 	    try {
 		return((long)GetWindowLongPtrW.invoke(hWnd.bits, nIndex));
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	}
 
@@ -792,7 +1166,7 @@ public abstract class Win32 {
 	    try {
 		return((long)SetWindowLongPtrW.invoke(hWnd.bits, nIndex, dwNewLong));
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	}
 
@@ -804,7 +1178,7 @@ public abstract class Win32 {
 		try {
 		    rv = (int)GetWindowRect.invoke(hWnd.bits, buf);
 		} catch(Throwable e) {
-		    throw(new RuntimeException(e));
+		    throw(new InvocationException(e));
 		}
 		if(rv == 0)
 		    throw(lasterror());
@@ -824,7 +1198,7 @@ public abstract class Win32 {
 	    try {
 		rv = (int)SetWindowPos.invoke(hWnd.bits, nhandle(hWndInsertAfter), pos.x, pos.y, size.x, size.y, uFlags);
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	    if(rv == 0)
 		throw(lasterror());
@@ -842,7 +1216,7 @@ public abstract class Win32 {
 		try {
 		    rv = (int)AdjustWindowRectEx.invoke(buf, dwStyle, bMenu ? 1 : 0, dwExStyle);
 		} catch(Throwable e) {
-		    throw(new RuntimeException(e));
+		    throw(new InvocationException(e));
 		}
 		if(rv == 0)
 		    throw(lasterror());
@@ -859,7 +1233,7 @@ public abstract class Win32 {
 	    try(Arena st = Arena.ofConfined()) {
 		rv = (int)SetWindowTextW.invoke(hWnd.bits, wstr(st, lpString));
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	    if(rv == 0)
 		throw(lasterror());
@@ -875,12 +1249,46 @@ public abstract class Win32 {
 		try {
 		    rv = (int)ScreenToClient.invoke(hWnd.bits, buf);
 		} catch(Throwable e) {
-		    throw(new RuntimeException(e));
+		    throw(new InvocationException(e));
 		}
 		if(rv == 0)
 		    throw(lasterror());
 		return(Coord.of((int)getint(buf, LONG.byteSize() * 0, LONG, true),
 				(int)getint(buf, LONG.byteSize() * 1, LONG, true)));
+	    }
+	}
+
+	private final MethodHandle ClientToScreen = ld.downcallHandle(user32.find("ClientToScreen").get(), FunctionDescriptor.of(BOOL, HWND, ADDRESS));
+	public Coord ClientToScreen(Handle hWnd, Coord point) {
+	    int rv;
+	    try(Arena st = Arena.ofConfined()) {
+		MemorySegment buf = st.allocate(LONG, 2);
+		setint(buf, LONG.byteSize() * 0, LONG, point.x);
+		setint(buf, LONG.byteSize() * 1, LONG, point.y);
+		try {
+		    rv = (int)ClientToScreen.invoke(hWnd.bits, buf);
+		} catch(Throwable e) {
+		    throw(new InvocationException(e));
+		}
+		if(rv == 0)
+		    throw(lasterror());
+		return(Coord.of((int)getint(buf, LONG.byteSize() * 0, LONG, true),
+				(int)getint(buf, LONG.byteSize() * 1, LONG, true)));
+	    }
+	}
+
+	private final MethodHandle WindowFromPoint = ld.downcallHandle(user32.find("WindowFromPoint").get(), FunctionDescriptor.of(HANDLE, _POINT));
+	public Handle WindowFromPoint(Coord point) {
+	    try(Arena st = Arena.ofConfined()) {
+		POINT buf = new POINT(st);
+		buf.c(point);
+		MemorySegment rv;
+		try {
+		    rv = (MemorySegment)WindowFromPoint.invoke(buf.mem());
+		} catch(Throwable e) {
+		    throw(new InvocationException(e));
+		}
+		return(Handle.of(rv));
 	    }
 	}
 
@@ -901,7 +1309,7 @@ public abstract class Win32 {
 		try {
 		    rv = (int)EnumDisplayMonitors.invoke(MemorySegment.NULL, MemorySegment.NULL, stub, 0);
 		} catch(Throwable e) {
-		    throw(new RuntimeException(e));
+		    throw(new InvocationException(e));
 		}
 		if(rv == 0)
 		    throw(lasterror());
@@ -915,15 +1323,15 @@ public abstract class Win32 {
 	    try {
 		rv = (MemorySegment)MonitorFromWindow.invoke(hWnd.bits, dwFlags);
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	    return(nullp(rv) ? null : Handle.of(rv));
 	}
 
 	static final StructLayout _MONITORINFO = struct(new MemoryLayout[] {
 		DWORD.withName("cbSize"),
-		RECT.withName("rcMonitor"),
-		RECT.withName("rcWork"),
+		_RECT.withName("rcMonitor"),
+		_RECT.withName("rcWork"),
 		DWORD.withName("dwFlags"),
 	    });
 	public static class MONITORINFO extends Win32.MONITORINFO {
@@ -965,7 +1373,7 @@ public abstract class Win32 {
 	    try {
 		rv = (int)GetMonitorInfoW.invoke(hMonitor.bits, lpmi.mem());
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	    if(rv == 0)
 		throw(lasterror());
@@ -977,7 +1385,7 @@ public abstract class Win32 {
 	    try {
 		rv = (MemorySegment)GetDC.invoke(nhandle(hWnd));
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	    if(nullp(rv))
 		throw(lasterror());
@@ -989,7 +1397,7 @@ public abstract class Win32 {
 	    try {
 		return((int)ReleaseDC.invoke(nhandle(hWnd), hDC.bits) != 0);
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	}
 
@@ -998,7 +1406,7 @@ public abstract class Win32 {
 	    try {
 		return((int)GetDeviceCaps.invoke(hdc.bits, index));
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	}
 
@@ -1007,7 +1415,7 @@ public abstract class Win32 {
 	    try {
 		return((int)GetSystemMetrics.invoke(nIndex));
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	}
 
@@ -1016,7 +1424,7 @@ public abstract class Win32 {
 	    try {
 		return((int)GetKeyState.invoke(nVirtKey));
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	}
 
@@ -1026,7 +1434,7 @@ public abstract class Win32 {
 	    try {
 		rv = (int)GetKeyboardState.invoke(buf.keys);
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	    if(rv == 0)
 		throw(lasterror());
@@ -1038,7 +1446,7 @@ public abstract class Win32 {
 	    try {
 		rv = (MemorySegment)GetKeyboardLayout.invoke(idThread);
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	    return(Handle.of(rv));
 	}
@@ -1052,7 +1460,7 @@ public abstract class Win32 {
 		    try {
 			rv = (int)GetKeyboardLayoutList.invoke(n, buf);
 		    } catch(Throwable e) {
-			throw(new RuntimeException(e));
+			throw(new InvocationException(e));
 		    }
 		    if(rv == 0)
 			throw(lasterror());
@@ -1072,7 +1480,7 @@ public abstract class Win32 {
 	    try {
 		return((int)MapVirtualKeyExW.invoke(uCode, uMapType, dwhkl.bits));
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	}
 
@@ -1081,7 +1489,7 @@ public abstract class Win32 {
 	    try {
 		return((short)VkKeyScanExW.invoke((short)ch, dwhkl.bits) & 0xffff);
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	}
 
@@ -1093,7 +1501,7 @@ public abstract class Win32 {
 		try {
 		    rv = (int)ToUnicodeEx.invoke(wVirtKey, wScanCode, lpKeyState.keys, buf, 128, wFlags, dwhkl.bits);
 		} catch(Throwable e) {
-		    throw(new RuntimeException(e));
+		    throw(new InvocationException(e));
 		}
 		if(rv < 0)
 		    return(null);
@@ -1112,7 +1520,7 @@ public abstract class Win32 {
 		try {
 		    rv = (int)GetKeyNameTextW.invoke((int)lParam, buf, 128);
 		} catch(Throwable e) {
-		    throw(new RuntimeException(e));
+		    throw(new InvocationException(e));
 		}
 		if(rv <= 0)
 		    return(null);
@@ -1161,8 +1569,11 @@ public abstract class Win32 {
 		DWORD.withName("bV5Reserved"),
 	    });
 	public static class BITMAPV5HEADER extends Win32.BITMAPV5HEADER {
+	    private BITMAPV5HEADER(MemorySegment mem) {
+		super(mem);
+	    }
 	    private BITMAPV5HEADER(Arena alloc) {
-		super(alloc.allocate(_BITMAPV5HEADER.byteSize()));
+		this(alloc.allocate(_BITMAPV5HEADER.byteSize()));
 		bV5Size.set(mem, 0, (int)_BITMAPV5HEADER.byteSize());
 	    }
 	    protected BITMAPV5HEADER() {
@@ -1170,8 +1581,11 @@ public abstract class Win32 {
 	    }
 
 	    protected StructLayout $layout() {return(_BITMAPV5HEADER);}
+	    public long sizeof() {return($layout().byteSize());}
 
 	    private static final VarHandle bV5Size = _BITMAPV5HEADER.varHandle(PathElement.groupElement("bV5Size"));
+	    public BITMAPV5HEADER bV5Size(int v) {bV5Size.set(mem, 0, v); return(this);}
+	    public int bV5Size() {return((int)bV5Size.get(mem, 0));}
 	    private static final VarHandle bV5Width = _BITMAPV5HEADER.varHandle(PathElement.groupElement("bV5Width"));
 	    public BITMAPV5HEADER bV5Width(int v) {bV5Width.set(mem, 0, v); return(this);}
 	    public int bV5Width() {return((int)bV5Width.get(mem, 0));}
@@ -1185,16 +1599,68 @@ public abstract class Win32 {
 	    public int bV5BitCount() {return((short)bV5BitCount.get(mem, 0));}
 	    private static final VarHandle bV5Compression = _BITMAPV5HEADER.varHandle(PathElement.groupElement("bV5Compression"));
 	    public BITMAPV5HEADER bV5Compression(int v) {bV5Compression.set(mem, 0, v); return(this);}
+	    public int bV5Compression() {return((int)bV5Compression.get(mem, 0));}
+	    private static final VarHandle bV5SizeImage = _BITMAPV5HEADER.varHandle(PathElement.groupElement("bV5SizeImage"));
+	    public BITMAPV5HEADER bV5SizeImage(int v) {bV5SizeImage.set(mem, 0, v); return(this);}
+	    public int bV5SizeImage() {return((int)bV5SizeImage.get(mem, 0));}
+	    private static final VarHandle bV5ClrUsed = _BITMAPV5HEADER.varHandle(PathElement.groupElement("bV5ClrUsed"));
+	    public BITMAPV5HEADER bV5ClrUsed(int v) {bV5ClrUsed.set(mem, 0, v); return(this);}
+	    public int bV5ClrUsed() {return((int)bV5ClrUsed.get(mem, 0));}
 	    private static final VarHandle bV5RedMask = _BITMAPV5HEADER.varHandle(PathElement.groupElement("bV5RedMask"));
 	    public BITMAPV5HEADER bV5RedMask(int v) {bV5RedMask.set(mem, 0, v); return(this);}
+	    public int bV5RedMask() {return((int)bV5RedMask.get(mem, 0));}
 	    private static final VarHandle bV5GreenMask = _BITMAPV5HEADER.varHandle(PathElement.groupElement("bV5GreenMask"));
 	    public BITMAPV5HEADER bV5GreenMask(int v) {bV5GreenMask.set(mem, 0, v); return(this);}
+	    public int bV5GreenMask() {return((int)bV5GreenMask.get(mem, 0));}
 	    private static final VarHandle bV5BlueMask = _BITMAPV5HEADER.varHandle(PathElement.groupElement("bV5BlueMask"));
 	    public BITMAPV5HEADER bV5BlueMask(int v) {bV5BlueMask.set(mem, 0, v); return(this);}
+	    public int bV5BlueMask() {return((int)bV5BlueMask.get(mem, 0));}
 	    private static final VarHandle bV5AlphaMask = _BITMAPV5HEADER.varHandle(PathElement.groupElement("bV5AlphaMask"));
 	    public BITMAPV5HEADER bV5AlphaMask(int v) {bV5AlphaMask.set(mem, 0, v); return(this);}
+	    public int bV5AlphaMask() {return((int)bV5AlphaMask.get(mem, 0));}
 	}
+	public int sizeof_BITMAPV5HEADER() {return((int)_BITMAPV5HEADER.byteSize());}
 	public BITMAPV5HEADER BITMAPV5HEADER() {return(new BITMAPV5HEADER());}
+	public BITMAPV5HEADER BITMAPV5HEADER(MemorySegment mem) {return(new BITMAPV5HEADER(mem));}
+
+	static final StructLayout _DROPFILES = struct(new MemoryLayout[] {
+		DWORD.withName("pFiles"),
+		_POINT.withName("pt"),
+		BOOL.withName("fNC"),
+		BOOL.withName("fWide"),
+	    });
+	public static class DROPFILES extends Win32.DROPFILES {
+	    private DROPFILES(MemorySegment mem) {
+		super(mem);
+	    }
+	    private DROPFILES(Arena alloc, int extra) {
+		this(alloc.allocate(_DROPFILES.byteSize() + extra));
+		pFiles.set(mem, 0, (int)_DROPFILES.byteSize());
+	    }
+	    protected DROPFILES(int extra) {
+		this(Arena.ofAuto(), extra);
+	    }
+
+	    protected StructLayout $layout() {return(_DROPFILES);}
+	    public long sizeof() {return($layout().byteSize());}
+
+	    private static final VarHandle pFiles = _DROPFILES.varHandle(PathElement.groupElement("pFiles"));
+	    public DROPFILES pFiles(int v) {pFiles.set(mem, 0, v); return(this);}
+	    public int pFiles() {return((int)pFiles.get(mem, 0));}
+	    private static final VarHandle pt_x = _DROPFILES.varHandle(PathElement.groupElement("pt"), PathElement.groupElement("x"));
+	    private static final VarHandle pt_y = _DROPFILES.varHandle(PathElement.groupElement("pt"), PathElement.groupElement("y"));
+	    public DROPFILES pt(Coord v) {pt_x.set(mem, 0, v.x); pt_y.set(mem, 0, v.y); return(this);}
+	    public Coord pt() {return(Coord.of((int)pt_x.get(mem, 0), (int)pt_y.get(mem, 0)));}
+	    private static final VarHandle fNC = _DROPFILES.varHandle(PathElement.groupElement("fNC"));
+	    public DROPFILES fNC(boolean v) {fNC.set(mem, 0, v ? 1 : 0); return(this);}
+	    public boolean fNC() {return(((int)fNC.get(mem, 0)) != 0);}
+	    private static final VarHandle fWide = _DROPFILES.varHandle(PathElement.groupElement("fWide"));
+	    public DROPFILES fWide(boolean v) {fWide.set(mem, 0, v ? 1 : 0); return(this);}
+	    public boolean fWide() {return(((int)fWide.get(mem, 0)) != 0);}
+	}
+	public int sizeof_DROPFILES() {return((int)_DROPFILES.byteSize());}
+	public DROPFILES DROPFILES(int extra) {return(new DROPFILES(extra));}
+	public DROPFILES DROPFILES(MemorySegment mem) {return(new DROPFILES(mem));}
 
 	static final StructLayout _ICONINFO = struct(new MemoryLayout[] {
 		BOOL.withName("fIcon"),
@@ -1234,7 +1700,7 @@ public abstract class Win32 {
 		try {
 		    rv = (MemorySegment)CreateDIBSection.invoke(hDC.bits, pbmi.mem(), usage, bitsbuf, nhandle(hSection), offset);
 		} catch(Throwable e) {
-		    throw(new RuntimeException(e));
+		    throw(new InvocationException(e));
 		}
 		if(nullp(rv))
 		    throw(lasterror());
@@ -1252,7 +1718,7 @@ public abstract class Win32 {
 		try {
 		    rv = (MemorySegment)CreateBitmap.invoke(nWidth, nHeight, nPlanes, nBitCount, bits);
 		} catch(Throwable e) {
-		    throw(new RuntimeException(e));
+		    throw(new InvocationException(e));
 		}
 		if(nullp(rv))
 		    throw(lasterror());
@@ -1266,7 +1732,7 @@ public abstract class Win32 {
 	    try {
 		rv = (MemorySegment)CreateIconIndirect.invoke(piconinfo.mem());
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	    if(nullp(rv))
 		throw(lasterror());
@@ -1279,7 +1745,7 @@ public abstract class Win32 {
 	    try {
 		rv = (MemorySegment)SetCursor.invoke(nhandle(hCursor));
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	    return(nullp(rv) ? null : Handle.of(rv));
 	}
@@ -1290,7 +1756,7 @@ public abstract class Win32 {
 	    try {
 		rv = (MemorySegment)LoadCursorW.invoke(nhandle(hInstance), MemorySegment.ofAddress(cursor & 0xffff));
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	    if(nullp(rv))
 		throw(lasterror());
@@ -1303,10 +1769,144 @@ public abstract class Win32 {
 	    try {
 		rv = (int)DestroyIcon.invoke(ho.bits);
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	    if(rv == 0)
 		throw(lasterror());
+	}
+
+	private final MethodHandle RegisterClipboardFormatW = ld.downcallHandle(user32.find("RegisterClipboardFormatW").get(), FunctionDescriptor.of(UINT, ADDRESS));
+	public int RegisterClipboardFormat(String format) {
+	    int rv;
+	    try(Arena st = Arena.ofConfined()) {
+		rv = (int)RegisterClipboardFormatW.invoke(st.allocateFrom(format, C_WCHARSET));
+	    } catch(Throwable e) {
+		throw(new InvocationException(e));
+	    }
+	    if(rv == 0)
+		throw(lasterror());
+	    return(rv);
+	}
+
+	private final MethodHandle GetClipboardFormatNameW = ld.downcallHandle(user32.find("GetClipboardFormatNameW").get(), FunctionDescriptor.of(C_INT, UINT, ADDRESS, C_INT));
+	public String GetClipboardFormatName(int format) {
+	    try(Arena st = Arena.ofConfined()) {
+		int max = 256;
+		MemorySegment buf = st.allocate(C_SHORT, max);
+		int rv;
+		try {
+		    rv = (int)GetClipboardFormatNameW.invoke(format, buf, max);
+		} catch(Throwable e) {
+		    throw(new InvocationException(e));
+		}
+		if(rv == 0)
+		    throw(lasterror());
+		return(C_WCHARSET.decode(buf.asSlice(0, rv * 2).asByteBuffer()).toString());
+	    }
+	}
+
+	private final MethodHandle OpenClipboard = ld.downcallHandle(user32.find("OpenClipboard").get(), FunctionDescriptor.of(BOOL, HWND));
+	public void OpenClipboard(Handle newowner) {
+	    int rv;
+	    try {
+		rv = (int)OpenClipboard.invoke(newowner.bits);
+	    } catch(Throwable e) {
+		throw(new InvocationException(e));
+	    }
+	    if(rv == 0)
+		throw(lasterror());
+	}
+
+	private final MethodHandle CloseClipboard = ld.downcallHandle(user32.find("CloseClipboard").get(), FunctionDescriptor.of(BOOL));
+	public void CloseClipboard() {
+	    int rv;
+	    try {
+		rv = (int)CloseClipboard.invoke();
+	    } catch(Throwable e) {
+		throw(new InvocationException(e));
+	    }
+	    if(rv == 0)
+		throw(lasterror());
+	}
+
+	private final MethodHandle IsClipboardFormatAvailable = ld.downcallHandle(user32.find("IsClipboardFormatAvailable").get(), FunctionDescriptor.of(BOOL, UINT));
+	public boolean IsClipboardFormatAvailable(int format) {
+	    try {
+		return((int)IsClipboardFormatAvailable.invoke(format) != 0);
+	    } catch(Throwable e) {
+		throw(new InvocationException(e));
+	    }
+	}
+
+	private final MethodHandle GetClipboardData = ld.downcallHandle(user32.find("GetClipboardData").get(), FunctionDescriptor.of(HANDLE, UINT));
+	public Handle GetClipboardData(int format) {
+	    MemorySegment rv;
+	    try {
+		rv = (MemorySegment)GetClipboardData.invoke(format);
+	    } catch(Throwable e) {
+		throw(new InvocationException(e));
+	    }
+	    if(nullp(rv))
+		throw(lasterror());
+	    return(Handle.of(rv));
+	}
+
+	private final MethodHandle EmptyClipboard = ld.downcallHandle(user32.find("EmptyClipboard").get(), FunctionDescriptor.of(BOOL));
+	public void EmptyClipboard() {
+	    int rv;
+	    try {
+		rv = (int)EmptyClipboard.invoke();
+	    } catch(Throwable e) {
+		throw(new InvocationException(e));
+	    }
+	    if(rv == 0)
+		throw(lasterror());
+	}
+
+	private final MethodHandle SetClipboardData = ld.downcallHandle(user32.find("SetClipboardData").get(), FunctionDescriptor.of(HANDLE, UINT, HANDLE));
+	public void SetClipboardData(int format, Handle mem) {
+	    MemorySegment rv;
+	    try {
+		rv = (MemorySegment)SetClipboardData.invoke(format, mem.bits);
+	    } catch(Throwable e) {
+		throw(new InvocationException(e));
+	    }
+	    if(nullp(rv))
+		throw(lasterror());
+	}
+
+	private final MethodHandle RegGetValueW = ld.downcallHandle(advapi32.find("RegGetValueW").get(), FunctionDescriptor.of(LSTATUS, HKEY, LPCWSTR, LPCWSTR, DWORD, ADDRESS, ADDRESS, ADDRESS));
+	public Object RegGetValue(Handle hKey, String lpSubKey, String lpValue, int dwFlags) {
+	    if((dwFlags & RRF_RT_ANY) == 0)
+		dwFlags |= RRF_RT_ANY;
+	    try(Arena st = Arena.ofConfined()) {
+		MemorySegment dbuf = st.allocate(256);
+		MemorySegment tbuf = st.allocate(DWORD), lbuf = st.allocate(DWORD);
+		setint(lbuf, 0, DWORD, dbuf.byteSize());
+		int rv;
+		try {
+		    rv = (int)(long)RegGetValueW.invoke(hKey.bits, st.allocateFrom(lpSubKey, C_WCHARSET), st.allocateFrom(lpValue, C_WCHARSET),
+							dwFlags, tbuf, dbuf, lbuf);
+		} catch(Throwable e) {throw(new InvocationException(e));}
+		if(rv == ERROR_MORE_DATA) {
+		    try {
+			dbuf = st.allocate(getint(lbuf, 0, DWORD, true));
+			setint(lbuf, 0, DWORD, dbuf.byteSize());
+			rv = (int)(long)RegGetValueW.invoke(hKey.bits, st.allocateFrom(lpSubKey, C_WCHARSET), st.allocateFrom(lpValue, C_WCHARSET),
+							    dwFlags, tbuf, dbuf, lbuf);
+		    } catch(Throwable e) {throw(new InvocationException(e));}
+		}
+		if(rv != ERROR_SUCCESS)
+		    throw(new StdError(rv));
+		int len = (int)getint(lbuf, 0, DWORD, true);
+		int type = (int)getint(tbuf, 0, DWORD, true);
+		switch(type) {
+		case REG_SZ: return(dbuf.getString(0, C_WCHARSET));
+		case REG_BINARY: return(memcpy(dbuf, 0, len));
+		case REG_DWORD: return((int)getint(dbuf, 0, DWORD, true));
+		default: throw(new RuntimeException("unhandled registry value type: " + type));
+		}
+	    }
 	}
 
 	private final MethodHandle DeleteObject = ld.downcallHandle(gdi32.find("DeleteObject").get(), FunctionDescriptor.of(BOOL, HGDIOBJ));
@@ -1315,7 +1915,7 @@ public abstract class Win32 {
 	    try {
 		rv = (int)DeleteObject.invoke(ho.bits);
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	    if(rv == 0)
 		throw(lasterror());
@@ -1387,10 +1987,71 @@ public abstract class Win32 {
 	    try {
 		rv = (int)ShellExecuteExW.invoke(pExecInfo.mem());
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	    if(rv == 0)
 		throw(lasterror());
+	}
+
+	static final StructLayout _OSVERSIONINFOEXW = struct(new MemoryLayout[] {
+		ULONG.withName("dwOSVersionInfoSize"),
+		ULONG.withName("dwMajorVersion"),
+		ULONG.withName("dwMinorVersion"),
+		ULONG.withName("dwBuildNumber"),
+		ULONG.withName("dwPlatformId"),
+		MemoryLayout.sequenceLayout(128, WCHAR).withName("szCSDVersion"),
+		USHORT.withName("wServicePackMajor"),
+		USHORT.withName("wServicePackMinor"),
+		USHORT.withName("wSuiteMask"),
+		UCHAR.withName("wProductType"),
+		UCHAR.withName("wReserved"),
+	    });
+	public static class OSVERSIONINFOEXW extends Win32.OSVERSIONINFOEX {
+	    private OSVERSIONINFOEXW(Arena alloc) {
+		super(alloc.allocate(_OSVERSIONINFOEXW.byteSize()));
+		dwOSVersionInfoSize.set(mem, 0, (int)_OSVERSIONINFOEXW.byteSize());
+	    }
+	    protected OSVERSIONINFOEXW() {
+		this(Arena.ofAuto());
+	    }
+
+	    protected StructLayout $layout() {return(_OSVERSIONINFOEXW);}
+
+	    private static final VarHandle dwOSVersionInfoSize = _OSVERSIONINFOEXW.varHandle(PathElement.groupElement("dwOSVersionInfoSize"));
+	    private static final VarHandle dwMajorVersion = _OSVERSIONINFOEXW.varHandle(PathElement.groupElement("dwMajorVersion"));
+	    public int dwMajorVersion() {return((int)dwMajorVersion.get(mem, 0));}
+	    private static final VarHandle dwMinorVersion = _OSVERSIONINFOEXW.varHandle(PathElement.groupElement("dwMinorVersion"));
+	    public int dwMinorVersion() {return((int)dwMinorVersion.get(mem, 0));}
+	    private static final VarHandle dwBuildNumber = _OSVERSIONINFOEXW.varHandle(PathElement.groupElement("dwBuildNumber"));
+	    public int dwBuildNumber() {return((int)dwBuildNumber.get(mem, 0));}
+	    private static final VarHandle dwPlatformId = _OSVERSIONINFOEXW.varHandle(PathElement.groupElement("dwPlatformId"));
+	    public int dwPlatformId() {return((int)dwPlatformId.get(mem, 0));}
+	    private static final long szCSDVersion = _OSVERSIONINFOEXW.byteOffset(PathElement.groupElement("szCSDVersion"));
+	    public String szCSDVersion() {
+		return(mem.asSlice(szCSDVersion).getString(0, C_WCHARSET));
+	    }
+	    private static final VarHandle wServicePackMajor = _OSVERSIONINFOEXW.varHandle(PathElement.groupElement("wServicePackMajor"));
+	    public int wServicePackMajor() {return((int)wServicePackMajor.get(mem, 0));}
+	    private static final VarHandle wServicePackMinor = _OSVERSIONINFOEXW.varHandle(PathElement.groupElement("wServicePackMinor"));
+	    public int wServicePackMinor() {return((int)wServicePackMinor.get(mem, 0));}
+	    private static final VarHandle wSuiteMask = _OSVERSIONINFOEXW.varHandle(PathElement.groupElement("wSuiteMask"));
+	    public int wSuiteMask() {return((int)wSuiteMask.get(mem, 0));}
+	    private static final VarHandle wProductType = _OSVERSIONINFOEXW.varHandle(PathElement.groupElement("wProductType"));
+	    public int wProductType() {return((int)wProductType.get(mem, 0));}
+	}
+
+	private final MethodHandle RtlGetVersion = ld.downcallHandle(ntdll.find("RtlGetVersion").get(), FunctionDescriptor.of(NTSTATUS, ADDRESS));
+	public OSVERSIONINFOEXW RtlGetVersion() {
+	    OSVERSIONINFOEXW ret = new OSVERSIONINFOEXW();
+	    int rv;
+	    try {
+		rv = (int)RtlGetVersion.invoke(ret.mem());
+	    } catch(Throwable e) {
+		throw(new InvocationException(e));
+	    }
+	    if(rv != 0)
+		throw(new HResultError(rv));
+	    return(ret);
 	}
 
 	static final StructLayout _PIXELFORMATDESCRIPTOR = struct(new MemoryLayout[] {
@@ -1465,7 +2126,7 @@ public abstract class Win32 {
 	    try {
 		rv = (int)ChoosePixelFormat.invoke(hDC.bits, ppfd.mem());
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	    if(rv == 0)
 		throw(lasterror());
@@ -1478,7 +2139,7 @@ public abstract class Win32 {
 	    try {
 		rv = (int)SetPixelFormat.invoke(hDC.bits, format, ppfd.mem());
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	    if(rv == 0)
 		throw(lasterror());
@@ -1490,7 +2151,7 @@ public abstract class Win32 {
 	    try {
 		rv = (int)DescribePixelFormat.invoke(hDC.bits, iPixelFormat, (int)ppfd.mem().byteSize(), ppfd.mem());
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	    if(rv == 0)
 		throw(lasterror());
@@ -1503,7 +2164,7 @@ public abstract class Win32 {
 	    try {
 		rv = (int)SwapBuffers.invoke(hDC.bits);
 	    } catch(Throwable e) {
-		throw(new RuntimeException(e));
+		throw(new InvocationException(e));
 	    }
 	    if(rv == 0)
 		throw(lasterror());
@@ -1514,9 +2175,8 @@ public abstract class Win32 {
     public static Win32 get() {
 	if(instance == null) {
 	    synchronized(Win32.class) {
-		if(instance == null) {
-		    instance = new Win64Unicode();
-		}
+		if(instance == null)
+		    instance = tryload("Win32", Win64Unicode::new);
 	    }
 	}
 	return(instance);

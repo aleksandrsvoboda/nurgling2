@@ -1,6 +1,7 @@
 package nurgling.widgets.popout;
 
 import haven.*;
+import haven.iosys.tk.AWTToolkit;
 import haven.render.*;
 import nurgling.widgets.NMapWnd;
 
@@ -206,10 +207,11 @@ public class MapPopout {
         ui.lastevent = Utils.rtime();
         if(ev.getID() == KeyEvent.KEY_PRESSED) {
             /* The map first (its search box, Escape), then the game's own hotkeys. */
-            if(!send(ui, mw, new Widget.KeyDownEvent(ev)))
-                ui.dispatch(ui.root, new Widget.GlobKeyEvent(ev));
+            AWTToolkit.AWTKeyDownEvent tev = new AWTToolkit.AWTKeyDownEvent(ev);
+            if(!send(ui, mw, new Widget.KeyDownEvent(tev)))
+                ui.dispatch(ui.root, new Widget.GlobKeyEvent(tev));
         } else if(ev.getID() == KeyEvent.KEY_RELEASED) {
-            send(ui, mw, new Widget.KeyUpEvent(ev));
+            send(ui, mw, new Widget.KeyUpEvent(new AWTToolkit.AWTKeyUpEvent(ev)));
         }
     }
 
