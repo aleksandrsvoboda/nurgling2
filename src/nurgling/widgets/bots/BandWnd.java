@@ -46,12 +46,14 @@ public class BandWnd extends Window implements Checkable {
         public final String song;
         public final Integer transpose;
         public final int tempo;
+        public final boolean repeat;
         public final List<Seat> seats;
 
-        Plan(String song, Integer transpose, int tempo, List<Seat> seats) {
+        Plan(String song, Integer transpose, int tempo, boolean repeat, List<Seat> seats) {
             this.song = song;
             this.transpose = transpose;
             this.tempo = tempo;
+            this.repeat = repeat;
             this.seats = seats;
         }
     }
@@ -86,6 +88,7 @@ public class BandWnd extends Window implements Checkable {
     private final List<Row> rows = new ArrayList<>();
     private final TextEntry transposeEntry;
     private final TextEntry tempoEntry;
+    private final haven.CheckBox repeatBox;
     private final Label info;
 
     public BandWnd() {
@@ -114,6 +117,7 @@ public class BandWnd extends Window implements Checkable {
         transposeEntry = add(new TextEntry(UI.scale(60), "auto"), prev.pos("ur").add(UI.scale(8, 0)));
         Label tl = add(new Label(L10n.get("bard.tempo")), transposeEntry.pos("ur").add(UI.scale(16, 0)));
         tempoEntry = add(new TextEntry(UI.scale(50), "100"), tl.pos("ur").add(UI.scale(8, 0)));
+        repeatBox = add(new haven.CheckBox(L10n.get("band.repeat")), tempoEntry.pos("ur").add(UI.scale(16, 2)));
 
         prev = add(new Label(L10n.get("band.members")), prev.pos("bl").add(UI.scale(0, 14)));
         boolean first = true;
@@ -215,7 +219,7 @@ public class BandWnd extends Window implements Checkable {
             info.settext(L10n.get("band.nobody"));
             return;
         }
-        result = new Plan(song, transpose, tempo, seats);
+        result = new Plan(song, transpose, tempo, repeatBox.a, seats);
         ready = true;
     }
 

@@ -164,8 +164,12 @@ public abstract class Sprite implements RenderTree.Node {
     public static Sprite create(Owner owner, Resource res, Message sdt) {
 	{
 	    Factory f = res.getcode(Factory.class, false);
-	    if(f != null)
+	    if(f != null) {
+		/* nurgling: instrument notes may play as acid (nurgling.music.acid) */
+		if(nurgling.music.acid.AcidHook.isMusic(f))
+		    return(nurgling.music.acid.AcidHook.create(f, owner, res, sdt));
 		return(f.create(owner, res, sdt));
+	    }
 	}
 	for(Factory f : factories) {
 	    Sprite ret = f.create(owner, res, sdt);

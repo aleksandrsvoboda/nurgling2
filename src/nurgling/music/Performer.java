@@ -1,6 +1,7 @@
 package nurgling.music;
 
 import nurgling.NUtils;
+import nurgling.music.acid.AcidOutgoing;
 import nurgling.tasks.WaitUntilTime;
 
 import java.util.HashSet;
@@ -17,7 +18,7 @@ import java.util.Set;
  */
 public final class Performer {
     static final double LEAD = 0.25;
-    static final double START_DELAY = 0.6;
+    public static final double START_DELAY = 0.6;
     /** Further behind than this (a lag spike), the song clock jumps forward instead of sending a burst of late notes. */
     static final double RESYNC = 0.5;
 
@@ -26,7 +27,7 @@ public final class Performer {
 
     /** @return true when the song played to the end, false when the keyboard closed first. */
     public static boolean perform(Keyboard kb, Arranger.Arrangement arr) throws InterruptedException {
-        return perform(kb, arr, Keyboard.now() + START_DELAY, false);
+        return perform(kb, arr, Keyboard.now() + START_DELAY, false, true);
     }
 
     /**
@@ -34,10 +35,18 @@ public final class Performer {
      * player is too late for are skipped, so it stays with the others.
      */
     public static boolean performInBand(Keyboard kb, Arranger.Arrangement arr, double t0) throws InterruptedException {
-        return perform(kb, arr, t0, true);
+        return perform(kb, arr, t0, true, true);
     }
 
-    private static boolean perform(Keyboard kb, Arranger.Arrangement arr, double t0, boolean keepTime) throws InterruptedException {
+    /**
+     * One bar of a loop starting at wall-clock {@code t0}: keeps time like a band, and returns as soon as the bar's last
+     * message is sent, so the next bar can follow seamlessly at {@code t0 + bar length}.
+     */
+    public static boolean performBar(Keyboard kb, Arranger.Arrangement arr, double t0) throws InterruptedException {
+        return perform(kb, arr, t0, true, false);
+    }
+
+    private static boolean perform(Keyboard kb, Arranger.Arrangement arr, double t0, boolean keepTime, boolean waitEnd) throws InterruptedException {
         List<Arranger.Event> ev = arr.events;
         Set<Integer> held = new HashSet<>();
         int i = 0, resyncs = 0;
@@ -66,9 +75,13 @@ public final class Performer {
                     double at = t0 + e.t;
                     lastStamp = at;
                     if (e.play) {
+                        if (e.accent)
+                            AcidOutgoing.accentNext();
                         kb.play(e.key, at);
                         held.add(e.key);
                     } else {
+                        if (e.tie)
+                            AcidOutgoing.tieNext();
                         kb.stop(e.key, at);
                         held.remove(e.key);
                     }
@@ -77,7 +90,8 @@ public final class Performer {
                     NUtils.addTask(new WaitUntilTime(t0 + ev.get(i).t - LEAD, kb::isOpen));
             }
             /* Let the last note finish before the next song or the window closes. */
-            NUtils.addTask(new WaitUntilTime(t0 + arr.length + 0.2, kb::isOpen));
+            if (waitEnd)
+                NUtils.addTask(new WaitUntilTime(t0 + arr.length + 0.2, kb::isOpen));
             return kb.isOpen();
         } finally {
             if (!held.isEmpty() && kb.isOpen()) {

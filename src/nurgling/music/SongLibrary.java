@@ -87,6 +87,35 @@ public final class SongLibrary {
         }
     }
 
+    /**
+     * Combines songs from the songs folder into a new one, as written: every part of every song becomes a part of the
+     * new song, named "song: part" (or just the song when it had one part), with its timing kept. Acid knobs come from
+     * the first song that carries them. @return the new file's name.
+     */
+    public static String combine(List<String> files, String name) throws IOException, InvalidMidiDataException {
+        List<String> names = new ArrayList<>();
+        List<List<Song.Note>> parts = new ArrayList<>();
+        String text = null;
+        double length = 0;
+        for (String file : files) {
+            Song s = load(file);
+            if (text == null)
+                text = s.text;
+            length = Math.max(length, s.length);
+            for (Song.Part p : s.parts) {
+                if (p.notes.isEmpty())
+                    continue;
+                names.add(s.parts.size() == 1 ? s.name : s.name + ": " + p.label);
+                parts.add(p.notes);
+            }
+        }
+        if (parts.isEmpty())
+            throw new IOException("those songs have no notes");
+        File f = MidiWriter.freeName(name);
+        MidiWriter.writeParts(f, names, parts, text, length);
+        return f.getName();
+    }
+
     private static String[] songFiles(File dir) {
         String[] names = dir.list((d, n) -> {
             String l = n.toLowerCase(Locale.ROOT);

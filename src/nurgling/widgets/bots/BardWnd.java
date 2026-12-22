@@ -150,6 +150,8 @@ public class BardWnd extends Window implements Checkable {
         ((CheckBox) prev).a = set.loop;
         prev = add(new CheckBox(L10n.get("bard.play_all")).changed(a -> set.playAll = a), prev.pos("bl").add(UI.scale(0, 6)));
         ((CheckBox) prev).a = set.playAll;
+        prev = add(new CheckBox(L10n.get("acid.play_as_acid")).changed(a -> nurgling.NConfig.set(nurgling.NConfig.Key.acidInstruments, a)), prev.pos("bl").add(UI.scale(0, 6)));
+        ((CheckBox) prev).a = Boolean.TRUE.equals(nurgling.NConfig.get(nurgling.NConfig.Key.acidInstruments));
         add(new Label(L10n.get("bard.hint"), colW), prev.pos("bl").add(UI.scale(0, 10)));
 
         roll = add(new Roll(Coord.of(colX + colW, UI.scale(36 * 3 + 2))), songList.pos("bl").add(UI.scale(0, 10)));
@@ -167,6 +169,14 @@ public class BardWnd extends Window implements Checkable {
         Widget editRow = prev;
         prev = add(new Button(UI.scale(110), L10n.get("bard.open_folder"), this::openFolder), Coord.of(0, editRow.pos("bl").y + UI.scale(10)));
         prev = add(new Button(UI.scale(80), L10n.get("bard.refresh"), this::refresh), prev.pos("ur").add(UI.scale(6, 0)));
+        prev = add(new Button(UI.scale(90), L10n.get("combine.open"), () -> parent.add(new CombineSongsWnd(file -> {
+            set.song = file;
+            set.part = BardSettings.PART_AUTO;
+            set.transpose = null;
+            transposeEntry.settext("auto");
+            refresh();
+            info.settext(L10n.get("bard.saved_as", file));
+        }), c.add(UI.scale(40, 40)))), prev.pos("ur").add(UI.scale(6, 0)));
         previewBtn = add(new Button(UI.scale(110), L10n.get("bard.preview"), this::togglePreview), prev.pos("ur").add(UI.scale(6, 0)));
         prev = add(new Button(UI.scale(110), L10n.get("bard.play"), this::play), previewBtn.pos("ur").add(UI.scale(6, 0)));
         add(new Button(UI.scale(110), L10n.get("bard.save_edit"), this::saveEdit), prev.pos("ur").add(UI.scale(6, 0)));
