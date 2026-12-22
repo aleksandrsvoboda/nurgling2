@@ -24,7 +24,8 @@ import java.util.Random;
 
 /**
  * A song being made in the Track studio: a tempo and several tracks. A 303 or drum track is four 16-step patterns and
- * a chain; an imported track is plain notes. Saved as JSON in {@code <songs>/projects}, and as a playable multi-part
+ * a chain; a melody track (written in the piano roll, typed as ABC, or imported from a song) is plain notes of any
+ * length. Tracks shorter than the longest loop under it. Saved as JSON in {@code <songs>/projects}, and as a playable multi-part
  * song ({@code <songs>/<name>.mid}) that Bard, Band and the Play tab use like any other song.
  */
 public final class TrackProject {
@@ -38,7 +39,7 @@ public final class TrackProject {
         public final AcidPattern[] patterns = new AcidPattern[4];
         public String chain = "";
         public int slot = 0;
-        /** For imported tracks: notes in seconds, at the song's own tempo. */
+        /** For melody tracks: notes in seconds at the project's tempo (rescaled when it changes). */
         public List<Song.Note> notes = new ArrayList<>();
         /** For imported tracks: where they loop. */
         public double length = 0;
@@ -102,8 +103,10 @@ public final class TrackProject {
         for (Track t : tracks)
             if (t.kind == kind)
                 n++;
-        String base = kind == Kind.SYNTH ? "303 line" : kind == Kind.DRUMS ? "Drums" : "Imported";
+        String base = kind == Kind.SYNTH ? "303 line" : kind == Kind.DRUMS ? "Drums" : "Melody";
         Track t = new Track(n == 1 ? base : base + " " + n, kind);
+        if (kind == Kind.NOTES)
+            t.length = 4 * barSeconds();
         tracks.add(t);
         return t;
     }
@@ -125,6 +128,46 @@ public final class TrackProject {
 
     public double stepSeconds() {
         return 60.0 / bpm / 4;
+    }
+
+    public double beatSeconds() {
+        return 60.0 / bpm;
+    }
+
+    /** A bar of four beats. */
+    public double barSeconds() {
+        return 4 * beatSeconds();
+    }
+
+    /** A new tempo: melody tracks keep their notes on the same beats. */
+    public void setBpm(int newBpm) {
+        newBpm = Math.max(40, Math.min(220, newBpm));
+        if (newBpm == bpm)
+            return;
+        double k = bpm / (double) newBpm;
+        for (Track t : tracks)
+            if (t.kind == Kind.NOTES) {
+                List<Song.Note> out = new ArrayList<>(t.notes.size());
+                for (Song.Note n : t.notes)
+                    out.add(new Song.Note(n.pitch, n.on * k, n.off * k, n.velocity));
+                t.notes = out;
+                t.length *= k;
+            }
+        bpm = newBpm;
+    }
+
+    /** A track's notes repeated to fill {@code total} seconds: a short loop under a long melody keeps playing. */
+    public List<Song.Note> filled(Track t, double total) {
+        List<Song.Note> one = notes(t);
+        double len = length(t);
+        if (len <= 0.05 || len >= total - 0.01)
+            return one;
+        List<Song.Note> out = new ArrayList<>();
+        for (double at = 0; at < total - 0.01; at += len)
+            for (Song.Note n : one)
+                if (at + n.on < total - 0.001)
+                    out.add(new Song.Note(n.pitch, at + n.on, Math.min(total, at + n.off), n.velocity));
+        return out;
     }
 
     /** How long one pass of a track lasts. */
@@ -192,7 +235,7 @@ public final class TrackProject {
     public Song toSong() {
         List<Song.Part> parts = new ArrayList<>();
         for (Track t : tracks)
-            parts.add(new Song.Part(t.name, isDrums(t) ? 116 : 81, isDrums(t), audible(t) ? notes(t) : new ArrayList<>()));
+            parts.add(new Song.Part(t.name, isDrums(t) ? 116 : 81, isDrums(t), audible(t) ? filled(t, length()) : new ArrayList<>()));
         return new Song(name, parts, AcidKnobs.current().toText(), length());
     }
 
@@ -205,7 +248,7 @@ public final class TrackProject {
         List<Boolean> drums = new ArrayList<>();
         for (Track t : tracks) {
             names.add(t.name);
-            parts.add(notes(t));
+            parts.add(filled(t, length()));
             drums.add(isDrums(t));
         }
         File f = new File(SongLibrary.folder(), safe(name) + ".mid");

@@ -55,10 +55,18 @@ public class TrackStudioPanel extends Panel {
     private final TextEntry nameEntry, bpmEntry, swingEntry, trackName, chainEntry;
     private final Button muteBtn, soloBtn;
     private TextEntry stepsEntry;
-    private final Widget trackRow, patternRow, notesRow;
+    private final Widget trackRow, patternRow, notesRow, melodyRow;
+    private final TextEntry barsEntry, abcEntry;
+    private final Dropbox<String> snapBox;
+    private List<Song.Note> clipboard = new ArrayList<>();
+    private double clipboardLen = 0;
+    private String shownBars = null;
+    /** Grid steps: name and length in beats. */
+    private static final String[] SNAP_NAMES = {"1/4", "1/8", "1/16", "1/8 T", "1/16 T"};
+    private static final double[] SNAP_BEATS = {1, 0.5, 0.25, 1.0 / 3, 1.0 / 6};
     private final List<Button> slotButtons = new ArrayList<>();
     private final StepGrid grid;
-    private final NoteRoll roll;
+    private final PianoRoll roll;
     private final Dropbox<String> importSongBox;
     private final Dropbox<String> importPartBox;
     private final WrapText status;
@@ -89,7 +97,7 @@ public class TrackStudioPanel extends Panel {
             @Override protected void changed() {
                 super.changed();
                 try {
-                    project.bpm = Math.max(40, Math.min(220, Integer.parseInt(text().trim())));
+                    project.setBpm(Integer.parseInt(text().trim()));
                     edited();
                 } catch (NumberFormatException ignored) {
                 }
@@ -144,7 +152,7 @@ public class TrackStudioPanel extends Panel {
         importSongBox = add(new Dropbox<String>(UI.scale(180), 12, UI.scale(18)) {
             @Override protected String listitem(int i) { return songs.get(i); }
             @Override protected int listitems() { return songs.size(); }
-            @Override protected void drawitem(GOut g, String item, int i) { g.text(item.replaceFirst("(?i)\\.midi?$", ""), Coord.of(UI.scale(3), UI.scale(1))); }
+            @Override protected void drawitem(GOut g, String item, int i) { g.text(item.replaceFirst("(?i)\\.(midi?|abc)$", ""), Coord.of(UI.scale(3), UI.scale(1))); }
             @Override public void change(String item) {
                 super.change(item);
                 pickImportSong(item);
@@ -204,16 +212,58 @@ public class TrackStudioPanel extends Panel {
             }
         }), rnd.pos("ur").add(UI.scale(4, 0)));
 
-        /* Editor: the step grid, or the note roll for imported tracks. */
+        /* Melody tracks: grid step, length in bars, notes typed as ABC. */
+        melodyRow = add(new Widget(Coord.of(UI.scale(560), UI.scale(26))), Coord.of(x, UI.scale(200)));
+        Label snl = melodyRow.add(new Label(L10n.get("music.studio.snap")), Coord.of(0, UI.scale(3)));
+        List<String> snaps = java.util.Arrays.asList(SNAP_NAMES);
+        snapBox = melodyRow.add(new Dropbox<String>(UI.scale(64), 5, UI.scale(18)) {
+            @Override protected String listitem(int i) { return snaps.get(i); }
+            @Override protected int listitems() { return snaps.size(); }
+            @Override protected void drawitem(GOut g, String item, int i) { g.text(item, Coord.of(UI.scale(3), UI.scale(1))); }
+            @Override public void change(String item) {
+                if (item == null)
+                    return;
+                super.change(item);
+                roll.snapBeats = SNAP_BEATS[snaps.indexOf(item)];
+            }
+        }, snl.pos("ur").add(UI.scale(4, 0)));
+        snapBox.sel = SNAP_NAMES[1];
+        Label bal = melodyRow.add(new Label(L10n.get("music.studio.bars")), snapBox.pos("ur").add(UI.scale(12, 0)));
+        barsEntry = melodyRow.add(new TextEntry(UI.scale(36), "") {
+            @Override protected void changed() {
+                super.changed();
+                try {
+                    int bars = Math.max(1, Math.min(999, Integer.parseInt(text().trim())));
+                    if (track != null && track.kind == TrackProject.Kind.NOTES) {
+                        track.length = bars * project.barSeconds();
+                        shownBars = text();
+                        edited();
+                    }
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }, bal.pos("ur").add(UI.scale(4, 0)));
+        Label abl = melodyRow.add(new Label(L10n.get("music.studio.type")), barsEntry.pos("ur").add(UI.scale(12, 0)));
+        abcEntry = melodyRow.add(new TextEntry(UI.scale(196), "") {
+            @Override public void activate(String text) {
+                addTyped();
+            }
+        }, abl.pos("ur").add(UI.scale(4, 0)));
+        melodyRow.add(new Button(UI.scale(50), L10n.get("music.studio.add"), this::addTyped), abcEntry.pos("ur").add(UI.scale(4, -3)));
+
+        /* Editor: the step grid, or the piano roll for melody tracks. */
         grid = add(new StepGrid(() -> track == null || track.kind == TrackProject.Kind.NOTES ? null : track.pattern(), this::edited, this::playStep), Coord.of(x, UI.scale(232)));
-        roll = add(new NoteRoll(Coord.of(UI.scale(550), UI.scale(180)), this::playTime), Coord.of(x, UI.scale(232)));
-        roll.editable = true;
-        notesRow = add(new Widget(Coord.of(UI.scale(560), UI.scale(26))), Coord.of(x, UI.scale(420)));
-        Widget nb = notesRow.add(new Button(UI.scale(96), L10n.get("bard.octave_up"), () -> moveOctave(12)), Coord.z);
-        nb = notesRow.add(new Button(UI.scale(96), L10n.get("bard.octave_down"), () -> moveOctave(-12)), nb.pos("ur").add(UI.scale(4, 0)));
-        nb = notesRow.add(new Button(UI.scale(96), L10n.get("bard.delete_note"), this::deleteNote), nb.pos("ur").add(UI.scale(4, 0)));
-        nb = notesRow.add(new Button(UI.scale(96), L10n.get("bard.cut_before"), () -> cut(true)), nb.pos("ur").add(UI.scale(4, 0)));
-        notesRow.add(new Button(UI.scale(96), L10n.get("bard.cut_after"), () -> cut(false)), nb.pos("ur").add(UI.scale(4, 0)));
+        roll = add(new PianoRoll(Coord.of(UI.scale(560), UI.scale(212)), this::playTime, this::edited), Coord.of(x, UI.scale(230)));
+        roll.tooltip = haven.RichText.render(L10n.get("music.studio.roll_help"), UI.scale(300));
+        notesRow = add(new Widget(Coord.of(UI.scale(560), UI.scale(26))), Coord.of(x, UI.scale(448)));
+        Widget nb = notesRow.add(new Button(UI.scale(56), L10n.get("music.studio.copy"), this::copyBars), Coord.z);
+        nb = notesRow.add(new Button(UI.scale(56), L10n.get("music.studio.paste"), this::pasteBars), nb.pos("ur").add(UI.scale(3, 0)));
+        nb = notesRow.add(new Button(UI.scale(76), L10n.get("music.studio.duplicate"), this::duplicateBars), nb.pos("ur").add(UI.scale(3, 0)));
+        nb = notesRow.add(new Button(UI.scale(76), L10n.get("music.studio.insert_bar"), this::insertBar), nb.pos("ur").add(UI.scale(3, 0)));
+        nb = notesRow.add(new Button(UI.scale(84), L10n.get("music.studio.delete_bars"), this::deleteBars), nb.pos("ur").add(UI.scale(3, 0)));
+        nb = notesRow.add(new Button(UI.scale(56), L10n.get("music.studio.oct_up"), () -> octave(12)), nb.pos("ur").add(UI.scale(10, 0)));
+        nb = notesRow.add(new Button(UI.scale(56), L10n.get("music.studio.oct_down"), () -> octave(-12)), nb.pos("ur").add(UI.scale(3, 0)));
+        notesRow.add(new Button(UI.scale(64), L10n.get("music.studio.accent"), this::accent), nb.pos("ur").add(UI.scale(3, 0)));
 
         /* Hearing it. */
         previewBtn = add(new Button(UI.scale(130), L10n.get("music.studio.preview"), this::togglePreview), Coord.of(x, UI.scale(492)));
@@ -310,7 +360,7 @@ public class TrackStudioPanel extends Panel {
      * part as an imported track.
      */
     public void openSong(String file) {
-        String name = file.replaceFirst("(?i)\\.midi?$", "");
+        String name = file.replaceFirst("(?i)\\.(midi?|abc)$", "");
         projects = TrackProject.list();
         if (projects.contains(name)) {
             openProject(name);
@@ -377,13 +427,13 @@ public class TrackStudioPanel extends Panel {
         patternRow.visible = t != null && !notes;
         roll.visible = notes;
         notesRow.visible = notes;
+        melodyRow.visible = notes;
         if (t == null)
             return;
         trackName.settext(t.name);
         if (notes) {
-            roll.picked = null;
-            roll.cursor = -1;
-            roll.show(t.notes, t.length, t.drums);
+            roll.show(project, t);
+            shownBars = null;
         } else {
             grid.mode(t.kind == TrackProject.Kind.DRUMS ? StepGrid.Mode.DRUMS : StepGrid.Mode.SYNTH);
             chainEntry.settext(t.chain);
@@ -399,11 +449,15 @@ public class TrackStudioPanel extends Panel {
         }
         Label tl = trackRow.add(new Label(L10n.get("music.studio.tracks")), Coord.of(0, UI.scale(3)));
         int bx = tl.pos("ur").x + UI.scale(6);
+        /* Track buttons share what the add buttons leave. */
+        int n = project == null ? 1 : Math.max(1, project.tracks.size());
+        int tw = Math.max(UI.scale(56), Math.min(UI.scale(100), (UI.scale(560) - bx - UI.scale(210)) / n - UI.scale(4)));
         if (project != null)
             for (TrackProject.Track t : project.tracks) {
                 final TrackProject.Track tr = t;
-                String label = t.name.length() > 14 ? t.name.substring(0, 13) + "\u2026" : t.name;
-                Button b = trackRow.add(new Button(UI.scale(100), label, () -> pickTrack(tr)), Coord.of(bx, 0));
+                int chars = Math.max(5, tw / UI.scale(7));
+                String label = t.name.length() > chars ? t.name.substring(0, chars - 1) + "\u2026" : t.name;
+                Button b = trackRow.add(new Button(tw, label, () -> pickTrack(tr)), Coord.of(bx, 0));
                 /* Picked: orange; muted (or silenced by another's solo): grey; soloed: yellow. */
                 if (t == track)
                     b.change(label, StepGrid.NOTE);
@@ -413,8 +467,9 @@ public class TrackStudioPanel extends Panel {
                     b.change(label, new Color(230, 200, 70));
                 bx = b.pos("ur").x + UI.scale(4);
             }
-        Button a = trackRow.add(new Button(UI.scale(64), L10n.get("music.studio.add303"), () -> addTrack(TrackProject.Kind.SYNTH)), Coord.of(bx + UI.scale(6), 0));
-        trackRow.add(new Button(UI.scale(72), L10n.get("music.studio.adddrums"), () -> addTrack(TrackProject.Kind.DRUMS)), a.pos("ur").add(UI.scale(4, 0)));
+        Button a = trackRow.add(new Button(UI.scale(56), L10n.get("music.studio.add303"), () -> addTrack(TrackProject.Kind.SYNTH)), Coord.of(bx + UI.scale(6), 0));
+        a = trackRow.add(new Button(UI.scale(68), L10n.get("music.studio.adddrums"), () -> addTrack(TrackProject.Kind.DRUMS)), a.pos("ur").add(UI.scale(3, 0)));
+        trackRow.add(new Button(UI.scale(74), L10n.get("music.studio.addmelody"), () -> addTrack(TrackProject.Kind.NOTES)), a.pos("ur").add(UI.scale(3, 0)));
     }
 
     private void addTrack(TrackProject.Kind kind) {
@@ -490,49 +545,185 @@ public class TrackStudioPanel extends Panel {
 
     /* --------------------------------------------------------- note editing */
 
-    private void replaceNote(Song.Note from, Song.Note to) {
-        int i = track.notes.indexOf(from);
-        if (i < 0)
+    /** Notes of the picked bars (moved to start at 0), or of the whole track when none are picked. */
+    private int[] selection() {
+        int bars = (int) Math.max(1, Math.round(track.length / project.barSeconds()));
+        if (roll.selFrom >= 0 && roll.selTo > roll.selFrom)
+            return new int[]{roll.selFrom, roll.selTo};
+        return new int[]{0, bars};
+    }
+
+    private boolean melody() {
+        return track != null && project != null && track.kind == TrackProject.Kind.NOTES;
+    }
+
+    private void copyBars() {
+        if (!melody())
             return;
-        List<Song.Note> n = new ArrayList<>(track.notes);
-        if (to == null)
-            n.remove(i);
-        else
-            n.set(i, to);
-        track.notes = n;
-        roll.show(track.notes, track.length, track.drums);
-        roll.picked = to;
+        int[] sel = selection();
+        double from = sel[0] * project.barSeconds(), to = sel[1] * project.barSeconds();
+        clipboard = new ArrayList<>();
+        for (Song.Note n : track.notes)
+            if (n.on >= from - 1e-6 && n.on < to - 1e-6)
+                clipboard.add(new Song.Note(n.pitch, n.on - from, Math.min(n.off, to) - from, n.velocity));
+        clipboardLen = to - from;
+        status.settext(L10n.get("music.studio.copied", sel[1] - sel[0]));
+    }
+
+    /** Pastes over the bar at the cursor (or after the last bar), adding to what is there. */
+    private void pasteBars() {
+        if (!melody() || clipboardLen <= 0)
+            return;
+        double bar = project.barSeconds();
+        double at = roll.cursor >= 0 ? Math.floor(roll.cursor / bar + 1e-6) * bar : track.length;
+        List<Song.Note> out = new ArrayList<>(track.notes);
+        for (Song.Note n : clipboard)
+            out.add(new Song.Note(n.pitch, n.on + at, n.off + at, n.velocity));
+        out.sort((a, b) -> Double.compare(a.on, b.on));
+        track.notes = out;
+        track.length = Math.max(track.length, at + clipboardLen);
+        roll.cursor = at + clipboardLen;
+        roll.reveal(roll.cursor);
         edited();
     }
 
-    private void moveOctave(int by) {
-        Song.Note n = roll.picked;
-        if (track == null || n == null)
+    /** Inserts a copy of the picked bars right after them. */
+    private void duplicateBars() {
+        if (!melody())
             return;
-        replaceNote(n, new Song.Note(Math.max(0, Math.min(127, n.pitch + by)), n.on, n.off, n.velocity));
-    }
-
-    private void deleteNote() {
-        if (track != null && roll.picked != null)
-            replaceNote(roll.picked, null);
-    }
-
-    private void cut(boolean before) {
-        if (track == null || roll.cursor < 0)
-            return;
-        double at = roll.cursor;
+        int[] sel = selection();
+        double bar = project.barSeconds();
+        double from = sel[0] * bar, to = sel[1] * bar, len = to - from;
         List<Song.Note> out = new ArrayList<>();
         for (Song.Note n : track.notes) {
-            if (before ? n.off <= at : n.on >= at)
+            if (n.on >= to - 1e-6)
+                out.add(new Song.Note(n.pitch, n.on + len, n.off + len, n.velocity));
+            else
+                out.add(n);
+            if (n.on >= from - 1e-6 && n.on < to - 1e-6)
+                out.add(new Song.Note(n.pitch, n.on + len, Math.min(n.off, to) + len, n.velocity));
+        }
+        out.sort((a, b) -> Double.compare(a.on, b.on));
+        track.notes = out;
+        track.length += len;
+        roll.selFrom = sel[1];
+        roll.selTo = sel[1] + (sel[1] - sel[0]);
+        roll.reveal(to);
+        edited();
+    }
+
+    /** An empty bar before the picked bars (or at the cursor, or at the end). */
+    private void insertBar() {
+        if (!melody())
+            return;
+        double bar = project.barSeconds();
+        double at = roll.selFrom >= 0 ? roll.selFrom * bar : roll.cursor >= 0 ? Math.floor(roll.cursor / bar + 1e-6) * bar : track.length;
+        List<Song.Note> out = new ArrayList<>();
+        for (Song.Note n : track.notes)
+            out.add(n.on >= at - 1e-6 ? new Song.Note(n.pitch, n.on + bar, n.off + bar, n.velocity) : n);
+        track.notes = out;
+        track.length += bar;
+        edited();
+    }
+
+    private void deleteBars() {
+        if (!melody() || roll.selFrom < 0)
+            return;
+        double bar = project.barSeconds();
+        double from = roll.selFrom * bar, to = roll.selTo * bar, len = to - from;
+        List<Song.Note> out = new ArrayList<>();
+        for (Song.Note n : track.notes) {
+            if (n.on >= from - 1e-6 && n.on < to - 1e-6)
                 continue;
-            out.add(before ? new Song.Note(n.pitch, Math.max(0, n.on - at), n.off - at, n.velocity)
-                    : new Song.Note(n.pitch, n.on, Math.min(n.off, at), n.velocity));
+            if (n.on >= to - 1e-6)
+                out.add(new Song.Note(n.pitch, n.on - len, n.off - len, n.velocity));
+            else
+                out.add(new Song.Note(n.pitch, n.on, n.off > from ? Math.max(n.on + 0.01, from) : n.off, n.velocity));
         }
         track.notes = out;
-        track.length = before ? Math.max(0.1, track.length - at) : at;
-        roll.cursor = before ? 0 : at;
-        roll.show(track.notes, track.length, track.drums);
+        track.length = Math.max(bar, track.length - len);
+        roll.selFrom = roll.selTo = -1;
+        roll.picked = null;
         edited();
+    }
+
+    /** The picked note, else every note of the picked bars, an octave up or down. */
+    private void octave(int by) {
+        if (!melody())
+            return;
+        changeNotes(n -> new Song.Note(Math.max(0, Math.min(127, n.pitch + by)), n.on, n.off, n.velocity));
+    }
+
+    /** Accent on or off (a harder note; on a 303 an accent). */
+    private void accent() {
+        if (!melody())
+            return;
+        changeNotes(n -> new Song.Note(n.pitch, n.on, n.off, n.velocity >= 100 ? 90 : 115));
+    }
+
+    private void changeNotes(java.util.function.UnaryOperator<Song.Note> f) {
+        double bar = project.barSeconds();
+        List<Song.Note> out = new ArrayList<>();
+        Song.Note picked = null;
+        for (Song.Note n : track.notes) {
+            boolean hit = roll.picked != null ? n == roll.picked
+                    : roll.selFrom >= 0 && n.on >= roll.selFrom * bar - 1e-6 && n.on < roll.selTo * bar - 1e-6;
+            Song.Note m = hit ? f.apply(n) : n;
+            if (n == roll.picked)
+                picked = m;
+            out.add(m);
+        }
+        track.notes = out;
+        roll.picked = picked;
+        edited();
+    }
+
+    /** Notes typed as ABC go in at the cursor (or after the last note), and the track grows to fit. */
+    private void addTyped() {
+        if (!melody())
+            return;
+        String text = abcEntry.text().trim();
+        if (text.isEmpty())
+            return;
+        Song s;
+        try {
+            s = nurgling.music.AbcReader.fragment(text, project.bpm);
+        } catch (IOException e) {
+            status.settext(L10n.get("music.studio.abc_bad", e.getMessage()));
+            return;
+        }
+        double beat = project.beatSeconds();
+        double at = roll.cursor;
+        if (at < 0) {
+            at = 0;
+            for (Song.Note n : track.notes)
+                at = Math.max(at, n.off);
+            at = Math.ceil(at / beat - 1e-6) * beat;
+        }
+        List<Song.Note> out = new ArrayList<>(track.notes);
+        double end = at;
+        for (Song.Part p : s.parts)
+            for (Song.Note n : p.notes) {
+                out.add(new Song.Note(n.pitch, n.on + at, n.off + at, n.velocity));
+                end = Math.max(end, n.off + at);
+            }
+        out.sort((a, b) -> Double.compare(a.on, b.on));
+        track.notes = out;
+        double bar = project.barSeconds();
+        track.length = Math.max(track.length, Math.ceil(end / bar - 1e-6) * bar);
+        roll.cursor = end;
+        roll.reveal(at);
+        roll.fitPitch();
+        abcEntry.settext("");
+        status.settext(L10n.get("music.studio.abc_added", countNotes(s)));
+        edited();
+    }
+
+    private static int countNotes(Song s) {
+        int n = 0;
+        for (Song.Part p : s.parts)
+            n += p.notes.size();
+        return n;
     }
 
     /* --------------------------------------------------------------- hearing */
@@ -598,6 +789,10 @@ public class TrackStudioPanel extends Panel {
         if (t < 0)
             return -1;
         double step = project.stepSeconds();
+        /* A short loop repeats under a longer song. */
+        double own = project.length(track);
+        if (own > 0)
+            t = t % own;
         int steps = (int) Math.floor(t / step);
         int len = Math.max(1, track.pattern().length);
         int bar = steps / len;
@@ -625,6 +820,13 @@ public class TrackStudioPanel extends Panel {
         if (solo != shownSolo) {
             shownSolo = solo;
             soloBtn.change(L10n.get("music.studio.solo"), solo ? new Color(230, 200, 70) : Color.WHITE);
+        }
+        if (melody() && barsEntry.parent != null && !barsEntry.hasfocus) {
+            String b = String.valueOf((int) Math.max(1, Math.round(track.length / project.barSeconds())));
+            if (!b.equals(shownBars)) {
+                shownBars = b;
+                barsEntry.settext(b);
+            }
         }
         int slot = track == null ? -1 : track.slot;
         if (slot != shownSlot) {

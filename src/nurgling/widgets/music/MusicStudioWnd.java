@@ -260,7 +260,7 @@ public class MusicStudioWnd extends Window {
             songBox = add(new Dropbox<String>(UI.scale(260), 14, UI.scale(18)) {
                 @Override protected String listitem(int i) { return songs.get(i); }
                 @Override protected int listitems() { return songs.size(); }
-                @Override protected void drawitem(GOut g, String item, int i) { g.text(item.replaceFirst("(?i)\\.midi?$", ""), Coord.of(UI.scale(3), UI.scale(1))); }
+                @Override protected void drawitem(GOut g, String item, int i) { g.text(item.replaceFirst("(?i)\\.(midi?|abc)$", ""), Coord.of(UI.scale(3), UI.scale(1))); }
                 @Override public void change(String item) {
                     /* The list closed without a pick: keep what was picked. */
                     if (item == null)
@@ -463,7 +463,7 @@ public class MusicStudioWnd extends Window {
             for (String f : stage.queue) {
                 if (q.length() > 0)
                     q.append(" \u2192 ");
-                q.append(f.replaceFirst("(?i)\\.midi?$", ""));
+                q.append(f.replaceFirst("(?i)\\.(midi?|abc)$", ""));
             }
             String ql = q.length() == 0 ? L10n.get("music.queue_empty") : L10n.get("music.queue", q);
             if (!ql.equals(queueLabel.texts))
@@ -529,7 +529,7 @@ public class MusicStudioWnd extends Window {
             list = add(new Listbox<String>(lw, 15, UI.scale(18)) {
                 @Override protected String listitem(int i) { return shown.get(i); }
                 @Override protected int listitems() { return shown.size(); }
-                @Override protected void drawitem(GOut g, String item, int i) { g.text(item.replaceFirst("(?i)\\.midi?$", ""), Coord.of(UI.scale(3), UI.scale(2))); }
+                @Override protected void drawitem(GOut g, String item, int i) { g.text(item.replaceFirst("(?i)\\.(midi?|abc)$", ""), Coord.of(UI.scale(3), UI.scale(2))); }
                 @Override public void change(String item) {
                     /* The list closed without a pick: keep what was picked. */
                     if (item == null)
@@ -611,7 +611,7 @@ public class MusicStudioWnd extends Window {
             int len = (int) Math.round(s.length);
             String knobs = AcidKnobs.fromText(s.text) != null ? "  \u00B7  " + L10n.get("music.has_knobs") : "";
             info.settext(String.format(Locale.ROOT, "%d:%02d  \u00B7  %s%s", len / 60, len % 60, L10n.get("music.parts_n", s.parts.size()), knobs));
-            nameEntry.settext(file.replaceFirst("(?i)\\.midi?$", ""));
+            nameEntry.settext(file.replaceFirst("(?i)\\.(midi?|abc)$", ""));
         }
 
         private void togglePreview() {
@@ -633,7 +633,14 @@ public class MusicStudioWnd extends Window {
             if (n.isEmpty())
                 return;
             File from = new File(SongLibrary.folder(), picked);
-            File to = MidiWriter.freeName(n);
+            /* An ABC song stays ABC text. */
+            File to = picked.toLowerCase(java.util.Locale.ROOT).endsWith(".abc")
+                    ? new File(SongLibrary.folder(), n.replaceAll("[\\\\/:*?\"<>|]", "_") + ".abc")
+                    : MidiWriter.freeName(n);
+            if (to.exists() && !to.equals(from)) {
+                info.settext(L10n.get("music.name_taken"));
+                return;
+            }
             if (from.renameTo(to)) {
                 if (stage.song.equals(picked))
                     stage.song = to.getName();

@@ -22,7 +22,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-/** The songs folder: {@code <Haven and Hearth>/songs}, holding .mid files. */
+/** The songs folder: {@code <Haven and Hearth>/songs}, holding .mid files and ABC tunes (.abc). */
 public final class SongLibrary {
     public static final String TEST_SONG = "Bard test - every key.mid";
 
@@ -121,13 +121,16 @@ public final class SongLibrary {
     private static String[] songFiles(File dir) {
         String[] names = dir.list((d, n) -> {
             String l = n.toLowerCase(Locale.ROOT);
-            return l.endsWith(".mid") || l.endsWith(".midi");
+            return l.endsWith(".mid") || l.endsWith(".midi") || l.endsWith(".abc");
         });
         return names == null ? new String[0] : names;
     }
 
     public static Song load(String fileName) throws IOException, InvalidMidiDataException {
-        return MidiSongReader.read(new File(folder(), fileName));
+        File f = new File(folder(), fileName);
+        if (fileName.toLowerCase(Locale.ROOT).endsWith(".abc"))
+            return AbcReader.read(f);
+        return MidiSongReader.read(f);
     }
 
     /**

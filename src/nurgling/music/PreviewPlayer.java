@@ -48,13 +48,32 @@ public final class PreviewPlayer {
         try {
             seq = MidiSystem.getSequencer();
             seq.open();
-            seq.setSequence(MidiSystem.getSequence(f));
+            seq.setSequence(MidiSystem.getSequence(asMidi(f)));
             seq.start();
             return null;
         } catch (MidiUnavailableException | InvalidMidiDataException | java.io.IOException e) {
             stop();
             return "Can't preview: " + e.getMessage();
         }
+    }
+
+    /** The file as MIDI: an ABC tune is written to a temporary MIDI file first. */
+    private static java.io.File asMidi(java.io.File f) throws java.io.IOException {
+        if (!f.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".abc"))
+            return f;
+        Song s = AbcReader.read(f);
+        java.util.List<String> names = new java.util.ArrayList<>();
+        java.util.List<java.util.List<Song.Note>> parts = new java.util.ArrayList<>();
+        java.util.List<Boolean> drums = new java.util.ArrayList<>();
+        for (Song.Part p : s.parts) {
+            names.add(p.label);
+            parts.add(p.notes);
+            drums.add(p.drums);
+        }
+        java.io.File tmp = java.io.File.createTempFile("abc-preview", ".mid");
+        tmp.deleteOnExit();
+        MidiWriter.writeParts(tmp, names, parts, drums, null, s.length);
+        return tmp;
     }
 
     public synchronized boolean playing() {
