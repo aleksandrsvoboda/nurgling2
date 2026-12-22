@@ -144,7 +144,10 @@ public final class AcidHook {
             start = System.currentTimeMillis() / 1000.0;
         AcidPreset preset = AcidPreset.of(res.name);
         System.out.println("[Acid] voice for " + res.name + (preset.drums ? " (909 kit)" : ""));
-        AcidVoice v = new AcidVoice(gob, res, bid, preset, start);
+        double own = ownKeyboardStart(gob);
+        if (!Double.isNaN(own))
+            System.out.printf(Locale.ROOT, "[Acid] own keyboard: base overlay %.3f s after the window%n", start - own);
+        AcidVoice v = new AcidVoice(gob, res, bid, preset, start, own);
         gob.addol(new Gob.Overlay(gob, v), true);
         p.voice = v;
         return v;
@@ -156,6 +159,18 @@ public final class AcidHook {
         if (active == null || active.ui == null || active.ui.sess == null)
             return true;
         return active.ui.sess.glob == gob.glob;
+    }
+
+    /** The start (wall clock) of the open keyboard of whichever of this client's characters is {@code gob}, or NaN. */
+    static double ownKeyboardStart(Gob gob) {
+        for (SessionContext ctx : SessionManager.getInstance().getAllSessions()) {
+            NGameUI g = ctx.getGameUI();
+            if (g != null && g.map != null && g.map.plgob == gob.id) {
+                nurgling.music.Keyboard kb = nurgling.music.Keyboard.find(g);
+                return kb != null ? kb.start : Double.NaN;
+            }
+        }
+        return Double.NaN;
     }
 
     /** One of this client's characters, in any session. */

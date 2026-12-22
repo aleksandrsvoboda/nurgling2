@@ -38,8 +38,9 @@ public final class AcidVoice extends Sprite implements Audio.CS {
     /** Taken off the gob: a new note needs a new voice. */
     volatile boolean dead = false;
 
-    AcidVoice(Gob gob, Resource res, int bid, AcidPreset preset, double start) {
+    AcidVoice(Gob gob, Resource res, int bid, AcidPreset preset, double start, double ownKeyboardStart) {
         super(gob, res);
+        this.ownKeyboardStart = ownKeyboardStart;
         this.gob = gob;
         this.bid = bid;
         this.preset = preset;
@@ -74,6 +75,12 @@ public final class AcidVoice extends Sprite implements Audio.CS {
     /** Legato is decided as the note plays: a gate still up (the last note not yet ended, or tied) means slide. */
     void noteOn(int key, double ns, boolean accent) {
         syncStart();
+        if (!Double.isNaN(ownKeyboardStart)) {
+            synchronized (events) {
+                events.add(new double[]{ns, 1, key, accent ? 1 : 0, 1});
+            }
+            return;
+        }
         /* As the game's MusicOverlay does: a note far from where the timeline expects it means this client's
          * reference is stale (it saw the keyboard late); restart the timeline so the note plays now. */
         double rnow = System.currentTimeMillis() / 1000.0 - start;
@@ -91,13 +98,32 @@ public final class AcidVoice extends Sprite implements Audio.CS {
     }
 
     /** The base overlay corrects its start as notes come in late; follow it. */
+    /**
+     * For your own characters: the start of the keyboard that plays, in its own session (NaN for other players).
+     * Their timelines then come from where the notes were really stamped, not from when this session happened to see
+     * each keyboard open, so your characters play in step with each other.
+     */
+    private final double ownKeyboardStart;
+    /**
+     * The delay all your characters share: the longest a keyboard's notes took to reach this client (its base overlay
+     * started that much after its window). Playing every own character that late keeps them together and in time.
+     */
+    private static volatile double ownDelay = 0;
+
     private void syncStart() {
         Gob.Overlay ol = gob.findol(bid);
-        if (ol != null && ol.spr != null) {
-            double s = field(ol.spr, "start");
-            if (!Double.isNaN(s))
-                start = s;
+        double base = (ol != null && ol.spr != null) ? field(ol.spr, "start") : Double.NaN;
+        if (!Double.isNaN(ownKeyboardStart)) {
+            if (!Double.isNaN(base)) {
+                double d = Math.max(0, Math.min(1.0, base - ownKeyboardStart));
+                if (d > ownDelay)
+                    ownDelay = d;
+            }
+            start = ownKeyboardStart + ownDelay;
+            return;
         }
+        if (!Double.isNaN(base))
+            start = base;
     }
 
     @Override
