@@ -1,0 +1,296 @@
+package nurgling.music.studio;
+
+import nurgling.music.Arranger;
+import nurgling.music.MidiWriter;
+import nurgling.music.Song;
+import nurgling.music.SongLibrary;
+import nurgling.music.acid.AcidKnobs;
+import nurgling.music.acid.AcidPattern;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.Random;
+
+/**
+ * A song being made in the Track studio: a tempo and several tracks. A 303 or drum track is four 16-step patterns and
+ * a chain; an imported track is plain notes. Saved as JSON in {@code <songs>/projects}, and as a playable multi-part
+ * song ({@code <songs>/<name>.mid}) that Bard, Band and the Play tab use like any other song.
+ */
+public final class TrackProject {
+    public enum Kind { SYNTH, DRUMS, NOTES }
+
+    /** Drum grid rows, bottom to top, and the keyboard key each plays (the 909 kit maps key to sound). */
+    public static final String[] DRUM_ROWS = {"kick", "hat", "clap"};
+    static final int[] DRUM_KEYS = {12, 18, 24};
+
+    public static final class Track {
+        public String name;
+        public Kind kind;
+        public final AcidPattern[] patterns = new AcidPattern[4];
+        public String chain = "";
+        public int slot = 0;
+        /** For imported tracks: notes in seconds, at the song's own tempo. */
+        public List<Song.Note> notes = new ArrayList<>();
+        /** For imported tracks: where they loop. */
+        public double length = 0;
+        /** For imported tracks: a drum part (its notes pick drum sounds). */
+        public boolean drums = false;
+
+        Track(String name, Kind kind) {
+            this.name = name;
+            this.kind = kind;
+            for (int i = 0; i < patterns.length; i++)
+                patterns[i] = new AcidPattern();
+        }
+
+        public AcidPattern pattern() {
+            return patterns[slot];
+        }
+
+        /** The pattern slot for bar {@code bar}: from the chain, else the one being edited. */
+        public int slotFor(int bar) {
+            return chain.isEmpty() ? slot : chain.charAt(bar % chain.length()) - 'A';
+        }
+
+        public int bars() {
+            return chain.isEmpty() ? 1 : chain.length();
+        }
+    }
+
+    public String name;
+    public int bpm = 125;
+    public final List<Track> tracks = new ArrayList<>();
+
+    public TrackProject(String name) {
+        this.name = name;
+    }
+
+    /** A fresh project: a 303 line with a demo pattern and a four-on-the-floor drum track. */
+    public static TrackProject starter(String name) {
+        TrackProject p = new TrackProject(name);
+        Track synth = p.addTrack(Kind.SYNTH);
+        synth.patterns[0] = AcidPattern.demo();
+        for (int i = 1; i < 4; i++)
+            synth.patterns[i] = AcidPattern.random(new Random(i * 31L));
+        Track drums = p.addTrack(Kind.DRUMS);
+        AcidPattern d = drums.patterns[0];
+        for (int s = 0; s < AcidPattern.STEPS; s += 2) {
+            d.on[s] = true;
+            d.note[s] = (s % 4 == 0) ? 0 : 1;
+            d.accent[s] = s == 0;
+        }
+        return p;
+    }
+
+    public Track addTrack(Kind kind) {
+        int n = 1;
+        for (Track t : tracks)
+            if (t.kind == kind)
+                n++;
+        String base = kind == Kind.SYNTH ? "303 line" : kind == Kind.DRUMS ? "Drums" : "Imported";
+        Track t = new Track(n == 1 ? base : base + " " + n, kind);
+        tracks.add(t);
+        return t;
+    }
+
+    /** A part of a song as an imported track, keeping its timing. */
+    public Track importPart(Song song, int part) {
+        Song.Part p = song.parts.get(part);
+        Track t = addTrack(Kind.NOTES);
+        t.name = song.parts.size() == 1 ? song.name : song.name + ": " + p.label;
+        t.notes = new ArrayList<>(p.notes);
+        t.length = song.length;
+        t.drums = p.drums;
+        return t;
+    }
+
+    public static boolean isDrums(Track t) {
+        return t.kind == Kind.DRUMS || (t.kind == Kind.NOTES && t.drums);
+    }
+
+    public double stepSeconds() {
+        return 60.0 / bpm / 4;
+    }
+
+    /** How long one pass of a track lasts. */
+    public double length(Track t) {
+        if (t.kind == Kind.NOTES)
+            return t.length;
+        double len = 0;
+        for (int bar = 0; bar < t.bars(); bar++)
+            len += t.patterns[t.slotFor(bar)].barLength(bpm);
+        return len;
+    }
+
+    /** The song loops when its longest track ends. */
+    public double length() {
+        double len = 0;
+        for (Track t : tracks)
+            len = Math.max(len, length(t));
+        return len;
+    }
+
+    /** A track's notes for one pass, as MIDI pitches in seconds. Slides overlap the next note, as Bard reads them. */
+    public List<Song.Note> notes(Track t) {
+        if (t.kind == Kind.NOTES)
+            return t.notes;
+        List<Song.Note> out = new ArrayList<>();
+        double at = 0, step = stepSeconds();
+        for (int bar = 0; bar < t.bars(); bar++) {
+            AcidPattern p = t.patterns[t.slotFor(bar)];
+            int len = Math.max(1, Math.min(AcidPattern.STEPS, p.length));
+            if (t.kind == Kind.DRUMS) {
+                for (int i = 0; i < len; i++)
+                    if (p.on[i]) {
+                        int row = Math.max(0, Math.min(DRUM_ROWS.length - 1, p.note[i]));
+                        double on = at + i * step;
+                        out.add(new Song.Note(DRUM_KEYS[row] + Arranger.LOW_PITCH, on, on + step * 0.5, p.accent[i] ? 115 : 90));
+                    }
+            } else {
+                for (Arranger.PlayNote n : p.bar(bpm)) {
+                    double off = n.tieNext ? n.off + 0.02 : n.off;
+                    out.add(new Song.Note(n.key + Arranger.LOW_PITCH, at + n.on, at + off, n.accent ? 115 : 90));
+                }
+            }
+            at += p.barLength(bpm);
+        }
+        return out;
+    }
+
+    /** The project as a playable song, rendered now: what the Play stage and Loop in game play. */
+    public Song toSong() {
+        List<Song.Part> parts = new ArrayList<>();
+        for (Track t : tracks)
+            parts.add(new Song.Part(t.name, isDrums(t) ? 116 : 81, isDrums(t), notes(t)));
+        return new Song(name, parts, AcidKnobs.current().toText(), length());
+    }
+
+    /** Writes the project (JSON) and its playable song ({@code name.mid}) into the songs folder. */
+    public String save() throws IOException {
+        File dir = projectsFolder();
+        Files.writeString(new File(dir, safe(name) + ".json").toPath(), toJson().toString(2), StandardCharsets.UTF_8);
+        List<String> names = new ArrayList<>();
+        List<List<Song.Note>> parts = new ArrayList<>();
+        List<Boolean> drums = new ArrayList<>();
+        for (Track t : tracks) {
+            names.add(t.name);
+            parts.add(notes(t));
+            drums.add(isDrums(t));
+        }
+        File f = new File(SongLibrary.folder(), safe(name) + ".mid");
+        MidiWriter.writeParts(f, names, parts, drums, AcidKnobs.current().toText(), length());
+        return f.getName();
+    }
+
+    public static File projectsFolder() {
+        File dir = new File(SongLibrary.folder(), "projects");
+        if (!dir.isDirectory() && !dir.mkdirs())
+            System.out.println("[Music] could not make " + dir);
+        return dir;
+    }
+
+    public static List<String> list() {
+        String[] names = projectsFolder().list((d, n) -> n.toLowerCase(Locale.ROOT).endsWith(".json"));
+        List<String> out = new ArrayList<>();
+        for (String n : names == null ? new String[0] : names)
+            out.add(n.substring(0, n.length() - 5));
+        out.sort(String.CASE_INSENSITIVE_ORDER);
+        return out;
+    }
+
+    public static TrackProject load(String name) throws IOException {
+        File f = new File(projectsFolder(), safe(name) + ".json");
+        try {
+            return fromJson(new JSONObject(Files.readString(f.toPath(), StandardCharsets.UTF_8)));
+        } catch (JSONException e) {
+            throw new IOException("bad project " + f.getName() + ": " + e.getMessage());
+        }
+    }
+
+    public static boolean delete(String name) {
+        return new File(projectsFolder(), safe(name) + ".json").delete();
+    }
+
+    static String safe(String s) {
+        String c = s.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
+        return c.isEmpty() ? "Untitled" : c;
+    }
+
+    public JSONObject toJson() {
+        JSONObject o = new JSONObject();
+        o.put("name", name);
+        o.put("bpm", bpm);
+        JSONArray ts = new JSONArray();
+        for (Track t : tracks) {
+            JSONObject j = new JSONObject();
+            j.put("name", t.name);
+            j.put("kind", t.kind.name());
+            j.put("chain", t.chain);
+            j.put("slot", t.slot);
+            if (t.kind == Kind.NOTES) {
+                JSONArray ns = new JSONArray();
+                for (Song.Note n : t.notes)
+                    ns.put(new JSONArray(Arrays.asList(n.pitch, n.on, n.off, n.velocity)));
+                j.put("notes", ns);
+                j.put("length", t.length);
+                j.put("drums", t.drums);
+            } else {
+                JSONArray ps = new JSONArray();
+                for (AcidPattern p : t.patterns)
+                    ps.put(p.toJson());
+                j.put("patterns", ps);
+            }
+            ts.put(j);
+        }
+        o.put("tracks", ts);
+        return o;
+    }
+
+    public static TrackProject fromJson(JSONObject o) {
+        TrackProject p = new TrackProject(o.optString("name", "Untitled"));
+        p.bpm = Math.max(40, Math.min(220, o.optInt("bpm", 125)));
+        JSONArray ts = o.optJSONArray("tracks");
+        for (int i = 0; ts != null && i < ts.length(); i++) {
+            JSONObject j = ts.optJSONObject(i);
+            if (j == null)
+                continue;
+            Kind kind;
+            try {
+                kind = Kind.valueOf(j.optString("kind", "SYNTH"));
+            } catch (IllegalArgumentException e) {
+                kind = Kind.SYNTH;
+            }
+            Track t = new Track(j.optString("name", "Track"), kind);
+            t.chain = j.optString("chain", "");
+            t.slot = Math.max(0, Math.min(3, j.optInt("slot", 0)));
+            if (kind == Kind.NOTES) {
+                JSONArray ns = j.optJSONArray("notes");
+                for (int k = 0; ns != null && k < ns.length(); k++) {
+                    JSONArray n = ns.optJSONArray(k);
+                    if (n != null && n.length() >= 3)
+                        t.notes.add(new Song.Note(n.optInt(0), n.optDouble(1), n.optDouble(2), n.optInt(3, 90)));
+                }
+                t.length = j.optDouble("length", 0);
+                t.drums = j.optBoolean("drums", false);
+            } else {
+                JSONArray ps = j.optJSONArray("patterns");
+                for (int k = 0; ps != null && k < Math.min(4, ps.length()); k++) {
+                    JSONObject pj = ps.optJSONObject(k);
+                    if (pj != null)
+                        t.patterns[k] = AcidPattern.fromJson(pj);
+                }
+            }
+            p.tracks.add(t);
+        }
+        return p;
+    }
+}

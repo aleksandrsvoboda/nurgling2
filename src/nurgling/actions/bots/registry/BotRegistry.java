@@ -348,11 +348,8 @@ public class BotRegistry {
                     "Harvests and replants " + c.getValue() + " fields of any size, block by block, walking to the seed and put areas whenever the inventory fills. Uses the same areas as the regular " + c.getValue() + " farmer. Every " + c.getValue() + " crop area is farmed. Testing.",
                     false, true, nurgling.actions.bots.largefields.LargeFieldFarmer.class, c.getKey(), false, Map.of("crop", c.getKey())));
         bots.add(new BotDescriptor("collect_silkworm_eggs_by_quality", BotDescriptor.BotType.TOOLS, "Collect Best Silkworm Eggs", "Collects highest quality silkworm eggs from containers in selected area. Considers individual egg quality within stacks.", false, true, CollectHighestQualitySilkwormEggs.class, "test35", false));
-        bots.add(new BotDescriptor("bard", BotDescriptor.BotType.TOOLS, "bot.bard.title", "bot.bard.desc", false, true, nurgling.actions.bots.Bard.class, "bard", false));
-        bots.add(new BotDescriptor("band", BotDescriptor.BotType.TOOLS, "bot.band.title", "bot.band.desc", false, true, nurgling.actions.bots.Band.class, "band", false));
-        bots.add(new BotDescriptor("ear", BotDescriptor.BotType.TOOLS, "bot.ear.title", "bot.ear.desc", false, true, nurgling.actions.bots.Ear.class, "ear", false));
-        bots.add(new BotDescriptor("acid_sequencer", BotDescriptor.BotType.TOOLS, "bot.acid_sequencer.title", "bot.acid_sequencer.desc", false, true, nurgling.actions.bots.AcidSequencer.class, "acidseq", false));
-        bots.add(new BotDescriptor("play_song", BotDescriptor.BotType.TOOLS, "bot.play_song.title", "bot.play_song.desc", true, false, nurgling.actions.bots.PlaySongStep.class, "bard", false,
+        bots.add(new BotDescriptor("music", BotDescriptor.BotType.TOOLS, "bot.music.title", "bot.music.desc", false, true, nurgling.actions.bots.MusicBot.class, "music", false));
+        bots.add(new BotDescriptor("play_song", BotDescriptor.BotType.TOOLS, "bot.play_song.title", "bot.play_song.desc", true, false, nurgling.actions.bots.PlaySongStep.class, "music", false,
                 Map.of("song", "", "instrument", "Any", "tempo", 100, "times", 1)).stepSettings(nurgling.widgets.bots.PlaySongStepSettings::new));
 
         // BOT MENU GROUPS: sub-headings inside each folder. Groups appear in the order they are
@@ -397,7 +394,7 @@ public class BotRegistry {
             largeFields.add("lf_" + id);
         group("large_fields", largeFields.toArray(new String[0]));
         group("tools", "chunknav_navigator", "test2", "collect_silkworm_eggs_by_quality");
-        group("music", "bard", "band", "ear", "acid_sequencer");
+        group("music", "music");
         group("developer", "test1", "test4", "test5", "test7", "test8", "test9", "test12", "lanternstand_probe", "cheeserack_probe", "navstresstest");
     }
 

@@ -5,30 +5,33 @@ import nurgling.NUtils;
 import nurgling.actions.Action;
 import nurgling.actions.Results;
 import nurgling.tasks.WaitCondition;
+import nurgling.tasks.WaitUntilTime;
 
-import javax.sound.midi.InvalidMidiDataException;
-import java.io.IOException;
+import java.util.function.Consumer;
 
-/** One character's part in a band, run in that character's session; the {@link BandConductor} starts them together. */
+/**
+ * One character's part in a band (a solo being a band of one), run in that character's session. The
+ * {@link BandConductor} starts everyone together and hands out the passes; this member plays its part of each pass on
+ * its keyboard and reports how it is doing.
+ */
 public class BandMember implements Action {
-    private final BandConductor conductor;
-    private final String who;
-    private final String songFile;
-    private final BardSettings part;
-    private final boolean repeat;
-    /** How long before a loop pass starts to start sending it. */
+    /** How long before a pass starts to start sending it. */
     private static final double PREPARE = 0.35;
 
+    private final BandConductor conductor;
+    private final String who;
+    private final BardSettings part;
+    private final Consumer<String> status;
+
     /**
-     * {@code part} picks the part, instrument, transpose and tempo; the transpose must be the band's shared one.
-     * {@code repeat} loops the song until the band is stopped, every member on the same clock.
+     * @param part   picks the part, instrument, transpose (the band's shared one) and tempo
+     * @param status told what this member is doing: "getting ready", "ready", "playing", "done", or what went wrong
      */
-    public BandMember(BandConductor conductor, String who, String songFile, BardSettings part, boolean repeat) {
+    public BandMember(BandConductor conductor, String who, BardSettings part, Consumer<String> status) {
         this.conductor = conductor;
         this.who = who;
-        this.songFile = songFile;
         this.part = part;
-        this.repeat = repeat;
+        this.status = status != null ? status : s -> { };
     }
 
     @Override
@@ -36,56 +39,71 @@ public class BandMember implements Action {
         boolean answered = false;
         boolean finished = false;
         try {
-            Song song;
-            try {
-                song = SongLibrary.load(songFile);
-            } catch (IOException | InvalidMidiDataException e) {
-                conductor.failed(who, e.getMessage());
-                answered = finished = true;
-                return Results.ERROR(e.getMessage());
-            }
+            status.accept("getting ready");
             OpenKeyboard open = new OpenKeyboard(part.instrument);
             Results r = open.run(gui);
             if (!r.IsSuccess()) {
-                conductor.failed(who, "no keyboard");
+                String why = open.problem != null ? open.problem : "no keyboard";
+                conductor.failed(who, why);
+                status.accept(why);
                 answered = finished = true;
                 return r;
             }
             Keyboard kb = open.keyboard;
-            Arranger.Arrangement arr = Arranger.arrange(part.notesOf(song), part.options(kb.maxPoly));
             conductor.ready();
             answered = true;
+            status.accept("ready");
             NUtils.addTask(new WaitCondition(conductor::released));
-            Double start = conductor.start();
-            if (conductor.cancelled() || start == null)
+            if (conductor.cancelled() || conductor.start() == null) {
+                status.accept("stopped");
                 return Results.SUCCESS();
-            System.out.println("[Band] " + who + " plays on " + kb.title() + ": " + arr.summary() + (repeat ? ", repeating" : ""));
-            boolean done;
-            if (!repeat) {
-                done = Performer.performInBand(kb, arr, start);
-            } else {
-                /* Pass k starts at start + k * loop length: every member counts the same passes from the same start,
-                 * so the parts stay together however long they loop. */
-                double loop = song.length / (part.tempo / 100.0);
-                double t0 = start;
-                done = true;
-                while (!conductor.cancelled()) {
-                    if (!Performer.performBar(kb, arr, t0)) {
-                        done = false;
-                        break;
-                    }
-                    t0 += loop;
-                    double next = t0;
-                    NUtils.addTask(new nurgling.tasks.WaitUntilTime(next - PREPARE, () -> !conductor.cancelled() && kb.isOpen()));
+            }
+            status.accept("playing");
+            Song arranged = null;
+            Arranger.Arrangement arr = null;
+            boolean done = true;
+            for (int k = 0; ; k++) {
+                BandConductor.Pass p = conductor.pass(k);
+                if (p == null)
+                    break;
+                if (p.song != arranged) {
+                    arr = arrange(p.song, kb.maxPoly);
+                    arranged = p.song;
+                    if (k == 0)
+                        System.out.println("[Music] " + who + " plays on " + kb.title() + ": " + arr.summary());
                 }
+                if (!conductor.repeating()) {
+                    done = Performer.performInBand(kb, arr, p.start);
+                    break;
+                }
+                if (!Performer.performBar(kb, arr, p.start)) {
+                    done = false;
+                    break;
+                }
+                double next = p.start + p.length;
+                NUtils.addTask(new WaitUntilTime(next - PREPARE, () -> !conductor.cancelled() && kb.isOpen()));
+                if (conductor.cancelled())
+                    break;
             }
             kb.close();
+            status.accept(done ? "done" : "keyboard closed");
             return done ? Results.SUCCESS() : Results.ERROR("The keyboard was closed.");
         } finally {
-            if (!answered)
+            if (!answered) {
                 conductor.failed(who, "stopped");
-            else if (!finished)
+                status.accept("stopped");
+            } else if (!finished) {
                 conductor.finished();
+            }
         }
+    }
+
+    /** This member's part of the song. A drum part keeps its notes as written: they pick drum sounds, not pitches. */
+    private Arranger.Arrangement arrange(Song song, int maxPoly) {
+        Arranger.Options o = part.options(maxPoly);
+        Song.Part p = part.partOf(song);
+        if (p != null && p.drums)
+            o.transpose = 0;
+        return Arranger.arrange(part.notesOf(song), o);
     }
 }

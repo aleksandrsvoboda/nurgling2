@@ -19,12 +19,9 @@ import java.util.WeakHashMap;
 public final class AcidOutgoing {
     private static final ThreadLocal<Boolean> ACCENT = new ThreadLocal<>();
     private static final ThreadLocal<Boolean> TIE = new ThreadLocal<>();
-    /** Probe: how many notes per window to log, sent times next to what the tag made of them. */
-    private static final int PROBE_NOTES = 40;
 
     private static final class WndState {
         final AcidTagger tagger = new AcidTagger(AcidKnobs::current);
-        int logged = 0;
     }
 
     private static final Map<Widget, WndState> STATE = new WeakHashMap<>();
@@ -68,13 +65,7 @@ public final class AcidOutgoing {
         }
         synchronized (st) {
             double sent = play ? st.tagger.play(key, t, accent) : st.tagger.stop(key, t, tie);
-            float out = (float) sent;
-            args[1] = out;
-            if (st.logged < PROBE_NOTES * 2) {
-                st.logged++;
-                System.out.printf(java.util.Locale.ROOT, "[AcidProbe] sent %s key=%d t=%.6f -> %.6f%s%s%n",
-                        msg, key, t, (double) out, accent ? " accent" : "", tie ? " tie" : "");
-            }
+            args[1] = (float) sent;
         }
     }
 }

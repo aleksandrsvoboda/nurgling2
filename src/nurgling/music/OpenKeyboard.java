@@ -27,6 +27,8 @@ public class OpenKeyboard implements Action {
     /** An instrument name, or {@link Instruments#ANY}. */
     private final String wanted;
     public Keyboard keyboard = null;
+    /** Why the keyboard didn't open, in a few words for the stage, or null. */
+    public String problem = null;
 
     public OpenKeyboard(String wanted) {
         this.wanted = (wanted == null || wanted.isEmpty()) ? Instruments.ANY : wanted;
@@ -45,26 +47,34 @@ public class OpenKeyboard implements Action {
         WItem held = heldInstrument();
         if (held == null) {
             String name = findInBags(gui);
-            if (name == null)
+            if (name == null) {
+                problem = Instruments.ANY.equals(wanted) ? "no instrument" : "no " + wanted;
                 return Results.ERROR(Instruments.ANY.equals(wanted)
                         ? "No instrument in the hands, inventory or belt."
                         : "No " + wanted + " in the hands, inventory or belt.");
+            }
             NAlias alias = exactAlias(name);
             Results r = gui.getInventory().getItem(alias) != null
                     ? new EquipFromInventory(alias).run(gui)
                     : new Equip(alias).run(gui);
-            if (!r.IsSuccess())
+            if (!r.IsSuccess()) {
+                problem = "can't take the " + name;
                 return r;
+            }
             held = heldInstrument();
-            if (held == null)
+            if (held == null) {
+                problem = "can't take the " + name;
                 return Results.ERROR("Could not take the " + name + " into the hands.");
+            }
         }
 
         held.item.wdgmsg("iact", Coord.z, 0);
         NUtils.addTask(new WaitUntilTime(Keyboard.now() + OPEN_TIMEOUT, () -> Keyboard.find(gui) == null));
         keyboard = Keyboard.find(gui);
-        if (keyboard == null)
+        if (keyboard == null) {
+            problem = "keyboard didn't open (Music skill?)";
             return Results.ERROR("The instrument's keyboard did not open. Playing needs the Music skill.");
+        }
         System.out.println("[Bard] keyboard open: '" + keyboard.title() + "', " + keyboard.maxPoly + " note(s) at once");
         return Results.SUCCESS();
     }

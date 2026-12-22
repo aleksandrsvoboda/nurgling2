@@ -353,7 +353,10 @@ public class NConfig
         acidPatterns,
         acidBpm,
         acidKnobs,
-        acidChain
+        acidChain,
+        // Music: saved synth presets (JSON) and the Track studio's last project
+        acidPresets,
+        musicProject
     }
 
     public enum BBDisplayMode
@@ -434,6 +437,8 @@ public class NConfig
         conf.put(Key.acidBpm, 125);
         conf.put(Key.acidKnobs, "");
         conf.put(Key.acidChain, "");
+        conf.put(Key.acidPresets, "");
+        conf.put(Key.musicProject, "");
         conf.put(Key.showGrid, false);
         conf.put(Key.showView, false);
         conf.put(Key.showTreeIcons, true);

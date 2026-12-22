@@ -95,6 +95,7 @@ public final class SongLibrary {
     public static String combine(List<String> files, String name) throws IOException, InvalidMidiDataException {
         List<String> names = new ArrayList<>();
         List<List<Song.Note>> parts = new ArrayList<>();
+        List<Boolean> drums = new ArrayList<>();
         String text = null;
         double length = 0;
         for (String file : files) {
@@ -107,12 +108,13 @@ public final class SongLibrary {
                     continue;
                 names.add(s.parts.size() == 1 ? s.name : s.name + ": " + p.label);
                 parts.add(p.notes);
+                drums.add(p.drums);
             }
         }
         if (parts.isEmpty())
             throw new IOException("those songs have no notes");
         File f = MidiWriter.freeName(name);
-        MidiWriter.writeParts(f, names, parts, text, length);
+        MidiWriter.writeParts(f, names, parts, drums, text, length);
         return f.getName();
     }
 

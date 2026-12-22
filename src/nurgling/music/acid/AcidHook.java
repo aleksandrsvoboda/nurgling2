@@ -27,7 +27,6 @@ import java.util.WeakHashMap;
 public final class AcidHook {
     private static final Map<Class<?>, Boolean> MUSIC = new HashMap<>();
     private static final Map<Glob, Map<Long, Player>> PLAYERS = new WeakHashMap<>();
-    private static final int PROBE_NOTES = 40;
 
     private AcidHook() {
     }
@@ -52,7 +51,6 @@ public final class AcidHook {
         double prevNoteStart = Double.NaN;
         int prevKey = -1;
         AcidVoice voice = null;
-        int logged = 0;
     }
 
     public static Sprite create(Sprite.Factory f, Sprite.Owner owner, Resource res, Message sdt) {
@@ -129,10 +127,6 @@ public final class AcidHook {
         int code = p.detector.observe(p.prevNoteStart, pe, ns);
         if (p.detector.acid() != was)
             System.out.println(was ? "[Acid] a player stopped playing acid" : "[Acid] a player is playing acid");
-        if (own && p.logged < PROBE_NOTES) {
-            p.logged++;
-            System.out.printf(Locale.ROOT, "[AcidProbe] heard start=%.6f end=%.6f next=%.6f code=%d%n", p.prevNoteStart, pe, ns, code);
-        }
     }
 
     private static AcidVoice voice(Player p, Gob gob, Resource res, int bid) {

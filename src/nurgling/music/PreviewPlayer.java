@@ -42,6 +42,21 @@ public final class PreviewPlayer {
         }
     }
 
+    /** Plays a song file as it is, every part, on the computer's MIDI synth. @return null when it started, or why not. */
+    public synchronized String playFile(java.io.File f) {
+        stop();
+        try {
+            seq = MidiSystem.getSequencer();
+            seq.open();
+            seq.setSequence(MidiSystem.getSequence(f));
+            seq.start();
+            return null;
+        } catch (MidiUnavailableException | InvalidMidiDataException | java.io.IOException e) {
+            stop();
+            return "Can't preview: " + e.getMessage();
+        }
+    }
+
     public synchronized boolean playing() {
         return seq != null && seq.isRunning();
     }

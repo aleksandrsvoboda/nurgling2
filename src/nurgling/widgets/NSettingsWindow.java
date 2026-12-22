@@ -43,6 +43,10 @@ public class NSettingsWindow extends Widget {
     private SettingEntry highlight = null;
     private double highlightEnd = 0;
     public World world;
+    /** Settings, Music: the synth and the Track studio. */
+    public nurgling.widgets.music.SynthPanel musicSynth;
+    public nurgling.widgets.music.TrackStudioPanel musicStudio;
+    private SettingsItem musicSynthItem, musicStudioItem;
     public Navigation navigation;
     Widget container;
     public Panel currentPanel = null;
@@ -155,6 +159,10 @@ public class NSettingsWindow extends Widget {
         list.addCategory(gameenvironment);
         list.addCategory(scenarios);
         list.addCategory(bots);
+        SettingsCategory music = new SettingsCategory(L10n.get("music.settings.cat"), new Panel(L10n.get("music.settings.cat")), container);
+        music.addChild(musicSynthItem = new SettingsItem(L10n.get("music.settings.synth"), musicSynth = new nurgling.widgets.music.SynthPanel(), container));
+        music.addChild(musicStudioItem = new SettingsItem(L10n.get("music.settings.studio"), musicStudio = new nurgling.widgets.music.TrackStudioPanel(), container));
+        list.addCategory(music);
     }
 
     @Override
@@ -280,6 +288,13 @@ public class NSettingsWindow extends Widget {
         public SettingsCategory(String name, Widget panel, Widget container) {
             super(name, panel, container);
         }
+    }
+
+    /** Shows Settings, Music: the Track studio (opening {@code song} there when it is not null) or the Synth. */
+    public void openMusic(boolean studio, String song) {
+        showSettings(studio ? musicStudioItem : musicSynthItem);
+        if (studio && song != null)
+            musicStudio.openSong(song);
     }
 
     private void showSettings(SettingsItem item) {

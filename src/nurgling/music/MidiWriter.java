@@ -46,6 +46,11 @@ public final class MidiWriter {
      * times, with a "loop end" marker at {@code loopEnd} when it is > 0.
      */
     public static void writeParts(File f, List<String> names, List<List<Song.Note>> parts, String text, double loopEnd) throws IOException {
+        writeParts(f, names, parts, null, text, loopEnd);
+    }
+
+    /** As above; parts flagged in {@code drums} go on the MIDI drum channel (10), so they read back as drums. */
+    public static void writeParts(File f, List<String> names, List<List<Song.Note>> parts, List<Boolean> drums, String text, double loopEnd) throws IOException {
         try {
             Sequence seq = new Sequence(Sequence.PPQ, PPQ);
             /* Times are kept as they are, so each song's lead-in rest stays: shifting would pull parts apart. */
@@ -61,13 +66,17 @@ public final class MidiWriter {
                 }
                 if (i == 0 && loopEnd > 0)
                     loopMarker(t, loopEnd);
+                boolean drum = drums != null && i < drums.size() && Boolean.TRUE.equals(drums.get(i));
+                int c = drum ? 9 : ch;
                 for (Song.Note n : parts.get(i)) {
                     long on = Math.round((n.on - first) * 1000), off = Math.max(on + 1, Math.round((n.off - first) * 1000));
                     int pitch = Math.max(0, Math.min(127, n.pitch));
-                    t.add(new MidiEvent(new ShortMessage(ShortMessage.NOTE_ON, ch, pitch, Math.max(1, Math.min(127, n.velocity))), on));
-                    t.add(new MidiEvent(new ShortMessage(ShortMessage.NOTE_OFF, ch, pitch, 0), off));
+                    t.add(new MidiEvent(new ShortMessage(ShortMessage.NOTE_ON, c, pitch, Math.max(1, Math.min(127, n.velocity))), on));
+                    t.add(new MidiEvent(new ShortMessage(ShortMessage.NOTE_OFF, c, pitch, 0), off));
                 }
-                /* Channel 10 (9) means drums in MIDI: the reader would take its notes as drum sounds, not pitches. */
+                if (drum)
+                    continue;
+                /* Channel 10 (9) means drums in MIDI: pitched parts skip it. */
                 ch = (ch + 1) % 16;
                 if (ch == 9)
                     ch++;
