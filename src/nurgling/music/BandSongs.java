@@ -242,6 +242,13 @@ final class BandSongs {
         meta.add(new MidiEvent(new MetaMessage(0x03, tb, tb.length), 0));
         int uspq = 60_000_000 / bpm;
         meta.add(new MidiEvent(new MetaMessage(0x51, new byte[]{(byte) (uspq >> 16), (byte) (uspq >> 8), (byte) uspq}, 3), 0));
+        /* Where the song loops: its last note rounded up to a whole bar. */
+        double endBeats = 0;
+        for (Part p : parts)
+            for (double[] n : p.notes)
+                endBeats = Math.max(endBeats, n[1] + n[2]);
+        byte[] mk = MidiSongReader.LOOP_END.getBytes(StandardCharsets.ISO_8859_1);
+        meta.add(new MidiEvent(new MetaMessage(0x06, mk, mk.length), Math.round(Math.ceil(endBeats / 4 - 1e-6) * 4 * PPQ)));
         int ch = 0;
         for (Part p : parts) {
             Track t = seq.createTrack();

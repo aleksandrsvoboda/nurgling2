@@ -281,7 +281,8 @@ public class AcidSequencerWnd extends Window {
         }
         File f = MidiWriter.freeName(nameEntry.text().trim().isEmpty() ? L10n.get("acidseq.default_name") : nameEntry.text().trim());
         try {
-            MidiWriter.write(f, "303 line", notes, knobs.toText());
+            /* Times kept and the loop end marked, so a pattern that starts or ends with a rest loops in time. */
+            MidiWriter.write(f, "303 line", notes, knobs.toText(), t, false);
             status.settext(L10n.get("bard.saved_as", f.getName()));
         } catch (IOException e) {
             status.settext(e.getMessage());

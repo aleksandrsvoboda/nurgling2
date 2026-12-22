@@ -36,23 +36,20 @@ public final class MidiWriter {
         return LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH-mm"));
     }
 
-    /** Writes the notes, shifted so the first starts at 0. */
+    /** Writes the notes, shifted so the first starts at 0 (a recording's lead-in is dropped). */
     public static void write(File f, String trackName, List<Song.Note> notes) throws IOException {
-        write(f, trackName, notes, null);
+        write(f, trackName, notes, null, -1, true);
     }
 
-    /** As {@link #write(File, String, List)}, with a text event (such as the acid knobs) at the start; null for none. */
     /**
-     * Several parts in one file (a format-1 MIDI file, one track per part, each on its own channel), all shifted by the
-     * same amount so the earliest note of any part starts at 0 and the parts stay together.
+     * Several parts in one file (a format-1 MIDI file, one track per part, each on its own channel), at their own
+     * times, with a "loop end" marker at {@code loopEnd} when it is > 0.
      */
-    public static void writeParts(File f, List<String> names, List<List<Song.Note>> parts, String text) throws IOException {
+    public static void writeParts(File f, List<String> names, List<List<Song.Note>> parts, String text, double loopEnd) throws IOException {
         try {
             Sequence seq = new Sequence(Sequence.PPQ, PPQ);
-            double first = Double.MAX_VALUE;
-            for (List<Song.Note> part : parts)
-                for (Song.Note n : part)
-                    first = Math.min(first, n.on);
+            /* Times are kept as they are, so each song's lead-in rest stays: shifting would pull parts apart. */
+            double first = 0;
             int ch = 0;
             for (int i = 0; i < parts.size(); i++) {
                 Track t = seq.createTrack();
@@ -62,6 +59,8 @@ public final class MidiWriter {
                     byte[] tx = text.getBytes(StandardCharsets.ISO_8859_1);
                     t.add(new MidiEvent(new MetaMessage(0x01, tx, tx.length), 0));
                 }
+                if (i == 0 && loopEnd > 0)
+                    loopMarker(t, loopEnd);
                 for (Song.Note n : parts.get(i)) {
                     long on = Math.round((n.on - first) * 1000), off = Math.max(on + 1, Math.round((n.off - first) * 1000));
                     int pitch = Math.max(0, Math.min(127, n.pitch));
@@ -79,7 +78,11 @@ public final class MidiWriter {
         }
     }
 
-    public static void write(File f, String trackName, List<Song.Note> notes, String text) throws IOException {
+    /**
+     * Writes the notes with a text event (such as the acid knobs; null for none) and, when {@code loopEnd} > 0, a
+     * "loop end" marker there, so a loop keeps its trailing rest. {@code shift} moves the first note to 0.
+     */
+    public static void write(File f, String trackName, List<Song.Note> notes, String text, double loopEnd, boolean shift) throws IOException {
         try {
             Sequence seq = new Sequence(Sequence.PPQ, PPQ);
             Track t = seq.createTrack();
@@ -92,6 +95,10 @@ public final class MidiWriter {
             double first = Double.MAX_VALUE;
             for (Song.Note n : notes)
                 first = Math.min(first, n.on);
+            if (!shift || notes.isEmpty())
+                first = 0;
+            if (loopEnd > 0)
+                loopMarker(t, loopEnd - first);
             for (Song.Note n : notes) {
                 long on = Math.round((n.on - first) * 1000), off = Math.max(on + 1, Math.round((n.off - first) * 1000));
                 int pitch = Math.max(0, Math.min(127, n.pitch));
@@ -102,5 +109,10 @@ public final class MidiWriter {
         } catch (InvalidMidiDataException e) {
             throw new IOException(e);
         }
+    }
+    /** At 120 bpm and 500 ticks a beat, a tick is a millisecond. */
+    private static void loopMarker(Track t, double seconds) throws InvalidMidiDataException {
+        byte[] m = MidiSongReader.LOOP_END.getBytes(StandardCharsets.ISO_8859_1);
+        t.add(new MidiEvent(new MetaMessage(0x06, m, m.length), Math.round(seconds * 1000)));
     }
 }

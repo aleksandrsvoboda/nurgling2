@@ -96,10 +96,12 @@ public final class SongLibrary {
         List<String> names = new ArrayList<>();
         List<List<Song.Note>> parts = new ArrayList<>();
         String text = null;
+        double length = 0;
         for (String file : files) {
             Song s = load(file);
             if (text == null)
                 text = s.text;
+            length = Math.max(length, s.length);
             for (Song.Part p : s.parts) {
                 if (p.notes.isEmpty())
                     continue;
@@ -110,7 +112,7 @@ public final class SongLibrary {
         if (parts.isEmpty())
             throw new IOException("those songs have no notes");
         File f = MidiWriter.freeName(name);
-        MidiWriter.writeParts(f, names, parts, text);
+        MidiWriter.writeParts(f, names, parts, text, length);
         return f.getName();
     }
 

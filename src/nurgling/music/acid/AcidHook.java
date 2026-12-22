@@ -86,6 +86,17 @@ public final class AcidHook {
             boolean chordLower = !Double.isNaN(p.prevStart) && Math.abs(ns - p.prevStart) < AcidTag.TIE && key < p.prevKey;
             p.prevStart = ns;
             boolean acid = own ? AcidOutgoing.enabled() : p.detector.acid();
+            if (!audible(gob)) {
+                /* Each logged-in session hears every player; only the one on screen plays the sound, or every note
+                 * would sound once per session, a few milliseconds apart. */
+                AcidNote n = new AcidNote(owner, res, null, key, ns);
+                if (ne > 0)
+                    n.end(ne);
+                p.prev = n;
+                p.prevNoteStart = ns;
+                p.prevKey = key;
+                return n;
+            }
             if (acid) {
                 AcidVoice v = voice(p, gob, res, bid);
                 AcidNote n = new AcidNote(owner, res, chordLower ? null : v, key, ns);
@@ -137,6 +148,14 @@ public final class AcidHook {
         gob.addol(new Gob.Overlay(gob, v), true);
         p.voice = v;
         return v;
+    }
+
+    /** Whether the gob is in the session on screen (or there is no other session to choose). */
+    static boolean audible(Gob gob) {
+        SessionContext active = SessionManager.getInstance().getActiveSession();
+        if (active == null || active.ui == null || active.ui.sess == null)
+            return true;
+        return active.ui.sess.glob == gob.glob;
     }
 
     /** One of this client's characters, in any session. */

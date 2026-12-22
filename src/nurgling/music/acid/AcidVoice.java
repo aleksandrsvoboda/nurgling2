@@ -74,6 +74,11 @@ public final class AcidVoice extends Sprite implements Audio.CS {
     /** Legato is decided as the note plays: a gate still up (the last note not yet ended, or tied) means slide. */
     void noteOn(int key, double ns, boolean accent) {
         syncStart();
+        /* As the game's MusicOverlay does: a note far from where the timeline expects it means this client's
+         * reference is stale (it saw the keyboard late); restart the timeline so the note plays now. */
+        double rnow = System.currentTimeMillis() / 1000.0 - start;
+        if (ns > rnow + 1 || ns < rnow - 1)
+            start = System.currentTimeMillis() / 1000.0 - ns;
         synchronized (events) {
             events.add(new double[]{ns, 1, key, accent ? 1 : 0, 1});
         }

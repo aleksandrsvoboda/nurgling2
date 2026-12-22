@@ -22,6 +22,9 @@ import java.util.TreeMap;
 /** Reads a Standard MIDI File into a {@link Song}: one part per (track, channel) that has notes. */
 public final class MidiSongReader {
     private static final int META_TEXT = 0x01;
+    /** A marker; "loop end" marks where a song loops (see {@link MidiWriter}). */
+    private static final int META_MARKER = 0x06;
+    public static final String LOOP_END = "loop end";
     private static final int META_TRACK_NAME = 0x03;
     private static final int META_TEMPO = 0x51;
     private static final int DRUM_CHANNEL = 9;
@@ -50,6 +53,7 @@ public final class MidiSongReader {
         int[] program = new int[16];
         List<Song.Part> parts = new ArrayList<>();
         String text = null;
+        double loopEnd = -1;
         Track[] tracks = seq.getTracks();
         for (int ti = 0; ti < tracks.length; ti++) {
             Track track = tracks[ti];
@@ -65,6 +69,8 @@ public final class MidiSongReader {
                 lastTick = Math.max(lastTick, tick);
                 if (msg instanceof MetaMessage) {
                     MetaMessage mm = (MetaMessage) msg;
+                    if (mm.getType() == META_MARKER && LOOP_END.equals(new String(mm.getData(), StandardCharsets.ISO_8859_1).trim()))
+                        loopEnd = Math.max(loopEnd, clock.seconds(tick));
                     if (mm.getType() == META_TEXT && text == null)
                         text = new String(mm.getData(), StandardCharsets.ISO_8859_1).trim();
                     if (mm.getType() == META_TRACK_NAME && trackName == null) {
@@ -113,7 +119,7 @@ public final class MidiSongReader {
                 parts.add(new Song.Part(label, firstProgram.getOrDefault(ch, 0), ch == DRUM_CHANNEL, notes));
             }
         }
-        return new Song(name, parts, text);
+        return new Song(name, parts, text, loopEnd);
     }
 
     /** MIDI ticks to seconds, following every tempo change in the file. */

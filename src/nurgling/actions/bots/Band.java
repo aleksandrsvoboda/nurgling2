@@ -61,7 +61,7 @@ public class Band implements Action {
         try {
             for (BandWnd.Seat seat : plan.seats) {
                 seat.play.transpose = transpose;
-                BandMember member = new BandMember(conductor, seat.who, plan.song, seat.play);
+                BandMember member = new BandMember(conductor, seat.who, plan.song, seat.play, plan.repeat);
                 Thread t;
                 /* As a bot menu click does: hold that session's UI while its bot strip takes the thread. */
                 synchronized (seat.ctx.ui) {
