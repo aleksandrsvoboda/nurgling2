@@ -262,6 +262,9 @@ public class MusicStudioWnd extends Window {
                 @Override protected int listitems() { return songs.size(); }
                 @Override protected void drawitem(GOut g, String item, int i) { g.text(item.replaceFirst("(?i)\\.midi?$", ""), Coord.of(UI.scale(3), UI.scale(1))); }
                 @Override public void change(String item) {
+                    /* The list closed without a pick: keep what was picked. */
+                    if (item == null)
+                        return;
                     super.change(item);
                     pick(item);
                 }
@@ -289,6 +292,9 @@ public class MusicStudioWnd extends Window {
                 @Override protected int listitems() { return 3; }
                 @Override protected void drawitem(GOut g, Stage.Repeat item, int i) { g.text(L10n.get("music.repeat." + item.name().toLowerCase(Locale.ROOT)), Coord.of(UI.scale(3), UI.scale(1))); }
                 @Override public void change(Stage.Repeat item) {
+                    /* The list closed without a pick: keep what was picked. */
+                    if (item == null)
+                        return;
                     super.change(item);
                     stage.repeat = item;
                 }
@@ -384,6 +390,9 @@ public class MusicStudioWnd extends Window {
                     @Override protected int listitems() { return items.size(); }
                     @Override protected void drawitem(GOut g, PartItem item, int i) { g.text(item.text, Coord.of(UI.scale(3), UI.scale(1))); }
                     @Override public void change(PartItem item) {
+                        /* The list closed without a pick: keep what was picked. */
+                        if (item == null)
+                            return;
                         super.change(item);
                         sl.part = item.id;
                     }
@@ -398,6 +407,9 @@ public class MusicStudioWnd extends Window {
                     @Override protected int listitems() { return INSTRUMENTS.size(); }
                     @Override protected void drawitem(GOut g, String item, int i) { g.text(item, Coord.of(UI.scale(3), UI.scale(1))); }
                     @Override public void change(String item) {
+                        /* The list closed without a pick: keep what was picked. */
+                        if (item == null)
+                            return;
                         super.change(item);
                         sl.instrument = item;
                     }
@@ -519,6 +531,9 @@ public class MusicStudioWnd extends Window {
                 @Override protected int listitems() { return shown.size(); }
                 @Override protected void drawitem(GOut g, String item, int i) { g.text(item.replaceFirst("(?i)\\.midi?$", ""), Coord.of(UI.scale(3), UI.scale(2))); }
                 @Override public void change(String item) {
+                    /* The list closed without a pick: keep what was picked. */
+                    if (item == null)
+                        return;
                     super.change(item);
                     open(item);
                 }
