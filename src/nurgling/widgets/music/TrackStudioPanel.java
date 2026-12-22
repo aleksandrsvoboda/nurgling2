@@ -72,6 +72,8 @@ public class TrackStudioPanel extends Panel {
     private final WrapText status;
     private final Button previewBtn, loopBtn;
     private final AcidPreview preview = new AcidPreview();
+    /** The preview with Play as acid off: the instruments' own (stand-in) sounds. */
+    private final nurgling.music.PreviewPlayer plain = new nurgling.music.PreviewPlayer();
     private String shownTracks = null;
     private int shownSlot = -2;
     private boolean shownSolo = false;
@@ -415,6 +417,8 @@ public class TrackStudioPanel extends Panel {
 
     private void edited() {
         autosave();
+        if (plain.playing() && project != null)
+            plain.refresh(project.toSong(), instruments());
     }
 
     /* ---------------------------------------------------------------- tracks */
@@ -728,15 +732,39 @@ public class TrackStudioPanel extends Panel {
 
     /* --------------------------------------------------------------- hearing */
 
+    /**
+     * Plays the project on this PC as the game will sound to you: with Play as acid on, on the 303 and the drum
+     * machine; with it off, on stand-ins for the real instruments.
+     */
     private void togglePreview() {
-        if (preview.playing()) {
+        if (preview.playing() || plain.playing()) {
             preview.stop();
+            plain.stop();
             return;
         }
         if (project == null)
             return;
         TrackProject p = project;
-        preview.live(p::toSong, AcidKnobs::current, AcidKnobs::drums);
+        if (nurgling.music.acid.AcidOutgoing.enabled()) {
+            preview.live(p::toSong, AcidKnobs::current, AcidKnobs::drums);
+        } else {
+            String err = plain.loop(p.toSong(), instruments());
+            if (err != null)
+                status.settext(err);
+        }
+    }
+
+    /** The instrument each track would be played on: its stage character's pick, else a Drum or a Flute. */
+    private List<String> instruments() {
+        List<String> out = new ArrayList<>();
+        Stage st = stage();
+        for (int i = 0; i < project.tracks.size(); i++) {
+            String pick = st != null && i < st.slots.size() ? st.slots.get(i).instrument : null;
+            if (pick == null || pick.equals(Instruments.ANY))
+                pick = TrackProject.isDrums(project.tracks.get(i)) ? "Drum & Sticks" : "Flute";
+            out.add(pick);
+        }
+        return out;
     }
 
     private Stage stage() {
@@ -774,6 +802,8 @@ public class TrackStudioPanel extends Panel {
     private double playTime() {
         if (preview.playing() && project != null && project.length() > 0)
             return preview.position() % project.length();
+        if (plain.playing() && project != null && project.length() > 0)
+            return plain.position() % project.length();
         Stage st = stage();
         if (!looping() || st == null)
             return -1;
@@ -834,7 +864,7 @@ public class TrackStudioPanel extends Panel {
             for (int i = 0; i < slotButtons.size(); i++)
                 slotButtons.get(i).change(String.valueOf((char) ('A' + i)), i == slot ? StepGrid.NOTE : Color.WHITE);
         }
-        String pt = L10n.get(preview.playing() ? "bard.stop_preview" : "music.studio.preview");
+        String pt = L10n.get(preview.playing() || plain.playing() ? "bard.stop_preview" : "music.studio.preview");
         if (!pt.equals(previewBtn.text.text))
             previewBtn.change(pt);
         String lt = L10n.get(looping() ? "acidseq.stop" : "music.studio.loop");
@@ -847,6 +877,7 @@ public class TrackStudioPanel extends Panel {
     @Override
     public void hide() {
         preview.stop();
+        plain.stop();
         super.hide();
     }
 }

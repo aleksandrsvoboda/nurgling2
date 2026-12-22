@@ -76,6 +76,81 @@ public final class PreviewPlayer {
         return tmp;
     }
 
+    /**
+     * Plays every part of a song with a General MIDI stand-in for its game instrument (drum parts on the drum
+     * channel), looping until stopped. @return null when it started, or why not.
+     */
+    public synchronized String loop(Song song, java.util.List<String> instruments) {
+        stop();
+        try {
+            seq = MidiSystem.getSequencer();
+            seq.open();
+            load(song, instruments);
+            seq.start();
+            return null;
+        } catch (MidiUnavailableException | InvalidMidiDataException e) {
+            stop();
+            return "No MIDI synth for the preview: " + e.getMessage();
+        }
+    }
+
+    /** A new version of the looping song, from the same place: edits are heard as they are made. */
+    public synchronized void refresh(Song song, java.util.List<String> instruments) {
+        if (seq == null || !seq.isRunning())
+            return;
+        try {
+            long at = seq.getTickPosition();
+            load(song, instruments);
+            seq.setTickPosition(Math.min(at, Math.max(0, seq.getLoopEndPoint() - 1)));
+            if (!seq.isRunning())
+                seq.start();
+        } catch (InvalidMidiDataException e) {
+            System.out.println("[Music] preview could not take the edit: " + e.getMessage());
+        }
+    }
+
+    private void load(Song song, java.util.List<String> instruments) throws InvalidMidiDataException {
+        Sequence s = new Sequence(Sequence.PPQ, PPQ);
+        long end = Math.max(1, Math.round(song.length * 1000));
+        int channel = 0;
+        for (int i = 0; i < song.parts.size(); i++) {
+            Song.Part p = song.parts.get(i);
+            Track t = s.createTrack();
+            int ch;
+            java.util.List<Song.Note> notes = p.notes;
+            if (p.drums) {
+                ch = 9;
+                /* Older drum parts put kick, hat and clap on plain keys: as General MIDI drums. */
+                if (!nurgling.music.acid.DrumMap.looksGm(notes)) {
+                    java.util.List<Song.Note> gm = new java.util.ArrayList<>();
+                    for (Song.Note n : notes) {
+                        int v = nurgling.music.acid.DrumMap.voiceOfLegacyKey(n.pitch - Arranger.LOW_PITCH);
+                        gm.add(new Song.Note(nurgling.music.acid.DrumMap.GM[v], n.on, n.off, n.velocity));
+                    }
+                    notes = gm;
+                }
+            } else {
+                ch = channel == 9 ? ++channel : channel;
+                channel = Math.min(15, channel + 1);
+                String inst = i < instruments.size() ? instruments.get(i) : Instruments.ANY;
+                t.add(new MidiEvent(new ShortMessage(ShortMessage.PROGRAM_CHANGE, ch, Instruments.previewProgram(inst), 0), 0));
+            }
+            for (Song.Note n : notes) {
+                long on = Math.round(n.on * 1000), off = Math.min(end, Math.round(n.off * 1000));
+                if (on >= end || n.pitch < 0 || n.pitch > 127)
+                    continue;
+                t.add(new MidiEvent(new ShortMessage(ShortMessage.NOTE_ON, ch, n.pitch, Math.min(127, n.velocity)), on));
+                t.add(new MidiEvent(new ShortMessage(ShortMessage.NOTE_OFF, ch, n.pitch, 0), Math.max(on + 1, off)));
+            }
+        }
+        /* The loop needs the sequence to reach its end. */
+        s.createTrack().add(new MidiEvent(new javax.sound.midi.MetaMessage(0x06, "loop end".getBytes(java.nio.charset.StandardCharsets.US_ASCII), 8), end));
+        seq.setSequence(s);
+        seq.setLoopStartPoint(0);
+        seq.setLoopEndPoint(end);
+        seq.setLoopCount(Sequencer.LOOP_CONTINUOUSLY);
+    }
+
     public synchronized boolean playing() {
         return seq != null && seq.isRunning();
     }
