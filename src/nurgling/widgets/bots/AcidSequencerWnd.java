@@ -33,8 +33,8 @@ import java.util.Random;
 public class AcidSequencerWnd extends Window {
     private static final String[] NOTE_NAMES = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
     private static final Color CELL = new Color(40, 52, 54), CELL_ALT = new Color(52, 66, 68), OFF = new Color(30, 34, 35);
+    private static final Color SHARP_ROW = new Color(30, 38, 40);
     private static final Color NOTE = new Color(240, 140, 50), ACCENT = new Color(255, 80, 60), TOGGLE = new Color(126, 198, 194);
-    private static final Color HEAD = new Color(255, 255, 255, 60);
 
     public volatile boolean closed = false;
     public volatile boolean playing = false;
@@ -170,12 +170,22 @@ public class AcidSequencerWnd extends Window {
         NConfig.set(NConfig.Key.acidBpm, bpm);
     }
 
+    private int shownSlot = -1;
+    private Boolean shownPlaying = null;
+
     @Override
     public void tick(double dt) {
         super.tick(dt);
-        playBtn.change(L10n.get(playing ? "acidseq.stop" : "bard.play"));
-        for (int i = 0; i < slotButtons.size(); i++)
-            slotButtons.get(i).change(String.valueOf((char) ('A' + i)) + (i == slot ? "*" : ""));
+        if (shownPlaying == null || shownPlaying != playing) {
+            shownPlaying = playing;
+            playBtn.change(L10n.get(playing ? "acidseq.stop" : "bard.play"));
+        }
+        if (shownSlot != slot) {
+            shownSlot = slot;
+            /* The pattern being edited and played: its letter in orange. */
+            for (int i = 0; i < slotButtons.size(); i++)
+                slotButtons.get(i).change(String.valueOf((char) ('A' + i)), i == slot ? NOTE : Color.WHITE);
+        }
     }
 
     @Override
@@ -188,20 +198,27 @@ public class AcidSequencerWnd extends Window {
         super.wdgmsg(msg, args);
     }
 
-    /** The step grid: 12 note rows (click a cell to set that step's note, click it again for a rest), then Up, Down, Accent, Slide. */
+    /**
+     * The step grid, a small piano roll: step numbers on top, 12 note rows (B at the top; sharps shaded like black keys),
+     * then the Up, Down, Accent and Slide rows. Click a note cell to give the step that note, click it again for a rest.
+     */
     private class Grid extends Widget {
-        final int labelW = UI.scale(44), cellW = UI.scale(24), noteH = UI.scale(11), toggleH = UI.scale(15);
+        final int labelW = UI.scale(54), cellW = UI.scale(24), headH = UI.scale(14), noteH = UI.scale(14), gapH = UI.scale(6), toggleH = UI.scale(16);
         final String[] toggles = {L10n.get("acidseq.up"), L10n.get("acidseq.down"), L10n.get("acidseq.accent"), L10n.get("acidseq.slide")};
-        final Tex[] noteLabels = new Tex[12], toggleLabels = new Tex[4];
+        final Color[] toggleOn = {new Color(126, 198, 194), new Color(96, 150, 200), ACCENT, new Color(230, 200, 70)};
+        final Tex[] noteLabels = new Tex[12], toggleLabels = new Tex[4], stepLabels = new Tex[AcidPattern.STEPS];
+        final boolean[] sharp = {false, true, false, true, false, false, true, false, true, false, true, false};
 
         Grid() {
             super(Coord.z);
-            resize(Coord.of(UI.scale(44) + AcidPattern.STEPS * UI.scale(24), 12 * UI.scale(11) + 4 * UI.scale(15) + UI.scale(4)));
-            Text.Foundry f = new Text.Foundry(Text.sans, 10).aa(true);
+            resize(Coord.of(labelW + AcidPattern.STEPS * cellW, headH + 12 * noteH + gapH + 4 * toggleH));
+            Text.Foundry f = new Text.Foundry(Text.sans, 11).aa(true);
             for (int i = 0; i < 12; i++)
-                noteLabels[i] = f.render(NOTE_NAMES[i]).tex();
+                noteLabels[i] = f.render(NOTE_NAMES[i], sharp[i] ? new Color(150, 150, 150) : Color.WHITE).tex();
             for (int i = 0; i < 4; i++)
-                toggleLabels[i] = f.render(toggles[i]).tex();
+                toggleLabels[i] = f.render(toggles[i], Color.WHITE).tex();
+            for (int i = 0; i < AcidPattern.STEPS; i++)
+                stepLabels[i] = f.render(String.valueOf(i + 1), i % 4 == 0 ? Color.WHITE : new Color(130, 130, 130)).tex();
         }
 
         int playStep() {
@@ -214,17 +231,33 @@ public class AcidSequencerWnd extends Window {
             return Math.floorMod((int) Math.floor(t / step), Math.max(1, pattern().length));
         }
 
+        private void label(GOut g, Tex t, int y, int h) {
+            g.image(t, Coord.of(labelW - t.sz().x - UI.scale(6), y + (h - t.sz().y) / 2));
+        }
+
         @Override
         public void draw(GOut g) {
             AcidPattern p = pattern();
             int head = playStep();
+            /* Step numbers; the playing step's number is marked. */
+            for (int i = 0; i < AcidPattern.STEPS; i++) {
+                int x = labelW + i * cellW;
+                if (i == head) {
+                    g.chcolor(NOTE);
+                    g.frect(Coord.of(x + 1, 0), Coord.of(cellW - 2, headH - 1));
+                }
+                g.chcolor();
+                Tex t = stepLabels[i];
+                g.image(t, Coord.of(x + (cellW - t.sz().x) / 2, (headH - t.sz().y) / 2));
+            }
             for (int row = 0; row < 12; row++) {
                 int n = 11 - row;
-                int y = row * noteH;
-                g.image(noteLabels[n], Coord.of(2, y));
+                int y = headH + row * noteH;
+                label(g, noteLabels[n], y, noteH);
                 for (int i = 0; i < AcidPattern.STEPS; i++) {
                     int x = labelW + i * cellW;
-                    g.chcolor(i >= p.length ? OFF : ((i / 4) % 2 == 0 ? CELL : CELL_ALT));
+                    Color bg = i >= p.length ? OFF : sharp[n] ? SHARP_ROW : ((i / 4) % 2 == 0 ? CELL : CELL_ALT);
+                    g.chcolor(bg);
                     g.frect(Coord.of(x + 1, y + 1), Coord.of(cellW - 2, noteH - 2));
                     if (p.on[i] && p.note[i] == n && i < p.length) {
                         g.chcolor(p.accent[i] ? ACCENT : NOTE);
@@ -232,35 +265,37 @@ public class AcidSequencerWnd extends Window {
                     }
                 }
             }
-            int ty = 12 * noteH + UI.scale(4);
+            int ty = headH + 12 * noteH + gapH;
             for (int r = 0; r < 4; r++) {
                 int y = ty + r * toggleH;
-                g.image(toggleLabels[r], Coord.of(2, y + 1));
+                label(g, toggleLabels[r], y, toggleH);
                 for (int i = 0; i < AcidPattern.STEPS; i++) {
                     int x = labelW + i * cellW;
                     boolean v = r == 0 ? p.octave[i] == 1 : r == 1 ? p.octave[i] == -1 : r == 2 ? p.accent[i] : p.slide[i];
-                    g.chcolor(i >= p.length ? OFF : (v ? TOGGLE : CELL));
+                    g.chcolor(i >= p.length ? OFF : (v ? toggleOn[r] : CELL));
                     g.frect(Coord.of(x + 1, y + 1), Coord.of(cellW - 2, toggleH - 2));
                 }
             }
+            /* The playing step: an outline down the whole column, so the cells stay readable. */
             if (head >= 0 && head < p.length) {
-                g.chcolor(HEAD);
-                g.frect(Coord.of(labelW + head * cellW, 0), Coord.of(cellW, sz.y));
+                g.chcolor(Color.WHITE);
+                int x = labelW + head * cellW;
+                g.rect(Coord.of(x, headH), Coord.of(cellW, sz.y - headH));
             }
             g.chcolor();
         }
 
         @Override
         public boolean mousedown(MouseDownEvent ev) {
-            if (ev.b != 1 || ev.c.x < labelW)
+            if (ev.b != 1 || ev.c.x < labelW || ev.c.y < headH)
                 return super.mousedown(ev);
             int i = (ev.c.x - labelW) / cellW;
             if (i < 0 || i >= AcidPattern.STEPS)
                 return true;
             AcidPattern p = pattern();
-            int ty = 12 * noteH + UI.scale(4);
-            if (ev.c.y < 12 * noteH) {
-                int n = 11 - ev.c.y / noteH;
+            int ty = headH + 12 * noteH + gapH;
+            if (ev.c.y < headH + 12 * noteH) {
+                int n = 11 - (ev.c.y - headH) / noteH;
                 if (p.on[i] && p.note[i] == n) {
                     p.on[i] = false;
                 } else {
@@ -273,6 +308,8 @@ public class AcidSequencerWnd extends Window {
                 else if (r == 1) p.octave[i] = p.octave[i] == -1 ? 0 : -1;
                 else if (r == 2) p.accent[i] = !p.accent[i];
                 else if (r == 3) p.slide[i] = !p.slide[i];
+            } else {
+                return true;
             }
             save();
             return true;
